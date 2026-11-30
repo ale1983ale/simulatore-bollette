@@ -3218,13 +3218,13 @@ function calcEnergia(
     meseTabella1
   );
   const networkRow2 =
-    sLikeBimestrale(d.fatturazione) && d.mese2
-      ? findNetworkTariff(networkTariffRows, d.tipo, meseTabella2)
+    sLikeBimestrale(d.fatturazione)
+      ? (d.mese2 ? findNetworkTariff(networkTariffRows, d.tipo, meseTabella2) : networkRow1)
       : undefined;
 
   const networkAutoAvailable =
     Boolean(networkRow1) &&
-    (!sLikeBimestrale(d.fatturazione) || !d.mese2 || Boolean(networkRow2));
+    (!sLikeBimestrale(d.fatturazione) || Boolean(networkRow2));
 
   const podCount = Math.max(1, n(d.numeroPod) || 1);
   const potenzaImpegnata = Math.max(0, n(d.potenzaImpegnata));
