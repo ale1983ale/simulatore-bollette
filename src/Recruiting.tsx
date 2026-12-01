@@ -1,6 +1,9 @@
 import { getAdminSessionToken } from "./adminSecurity";
 import { supabaseUrl } from "./supabase";
 import { confirmAction } from "./confirmAction";
+import { getDocument, GlobalWorkerOptions } from "pdfjs-dist";
+import cvSummaryWorker from "pdfjs-dist/build/pdf.worker.min.mjs?url";
+import { getRecruitingPerformaCvBlob } from "./performaIntegration";
 import RecruitingCvMobilePreview from "./RecruitingCvMobilePreview";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import * as XLSX from "xlsx";
@@ -1424,6 +1427,33 @@ export default function Recruiting({
       (normalizeCvPhone(contact.phone).length >= 9 && normalizeCvPhone(cv.phone) === normalizeCvPhone(contact.phone)) ||
       (Boolean(contact.email) && Boolean(cv.email) && cv.email.trim().toLowerCase() === contact.email.trim().toLowerCase())
     );
+  const summarizeCv = async (sourceId: string) => {
+    if(cvLoading)return;
+    setCvLoading(true);
+    let task: ReturnType<typeof getDocument> | undefined;
+    try {
+      GlobalWorkerOptions.workerSrc=cvSummaryWorker;
+      const blob=await getRecruitingPerformaCvBlob(sourceId);
+      task=getDocument({data:new Uint8Array(await blob.arrayBuffer())});
+      const pdf=await task.promise;
+      const pages:string[]=[];
+      for(let i=1;i<=pdf.numPages;i++){
+        const page=await pdf.getPage(i);
+        const content=await page.getTextContent();
+        pages.push(content.items.map(item=>"str" in item?item.str+(item.hasEOL?"\n":" "):"").join(""));
+      }
+      const body=pages.join("\n\n").trim();
+      if(body.length<40)throw new Error("CV senza testo estraibile: apri il PDF e allegalo manualmente a ChatGPT.");
+      const prompt="Riassumi questo CV in italiano in soli 3 punti brevi (massimo 80 parole): 1. ATTUALMENTE: ruolo, azienda e attività attuali, se espliciti. 2. ESPERIENZE RECENTI: ultimi ruoli, aziende e periodi rilevanti. 3. ENERGIA: indica SI, NO o NON CHIARO in base alle esperienze esplicite in luce, gas, fotovoltaico o altri ambiti energetici; specifica se commerciali. Non inventare, non dedurre l'occupazione attuale da date ambigue, ometti recapiti e dati personali.\n\n"+body;
+      const copied=await copyPlainText(prompt);
+      if(!copied)throw new Error("Impossibile copiare il testo del CV.");
+      // CVs contain personal data: do not place their contents in a URL.
+      setMessage("CV copiato: incolla il comando in ChatGPT e invialo.");
+      window.location.href="https://chatgpt.com/";
+    } catch(error:any){setMessage("Sintesi CV: "+(error?.message||error));}
+    finally{if(task)void task.destroy();setCvLoading(false);}
+  };
+  const cvSummaryButton=(sourceId:string)=><button type="button" disabled={cvLoading} title="Riassumi CV con ChatGPT" aria-label="Riassumi CV con ChatGPT" onClick={e=>{e.stopPropagation();void summarizeCv(sourceId);}} style={{display:"inline-flex",alignItems:"center",justifyContent:"center",gap:3,border:"1px solid #a7f3d0",background:"#ecfdf5",color:"#047857",borderRadius:9,padding:"5px 8px",minHeight:32,fontWeight:800,fontSize:12,cursor:"pointer"}}><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round"><path d="M5 3h9l5 5v13H5zM14 3v6h5M8 13h8M8 17h6"/></svg>CV</button>;
   const showCv = async (sourceId: string, name: string) => {
     setCvLoading(true);
     try {
@@ -9623,7 +9653,7 @@ export default function Recruiting({
                                 border: "1px solid #7dd3fc", color: "#0369a1", fontSize: 16, cursor: "pointer" }}>
                               📎
                             </button>
-                          )}
+                          )}{findCvForContact(candidate) && cvSummaryButton(findCvForContact(candidate)!.source_candidate_id)}
                           <button
                             type="button"
                             onClick={(event) => {
@@ -10056,7 +10086,7 @@ export default function Recruiting({
                           style={{ ...buttonStyle, padding: "7px 11px", background: "#e0f2fe", color: "#0369a1", border: "1px solid #7dd3fc" }}>
                           📎 CV
                         </button>
-                      )}
+                      )}{findCvForContact(selectedCandidate) && cvSummaryButton(findCvForContact(selectedCandidate)!.source_candidate_id)}
 
 
                       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
@@ -15104,7 +15134,7 @@ export default function Recruiting({
                           style={{ ...buttonStyle, marginLeft: 8, padding: "5px 9px", background: "#e0f2fe", color: "#0369a1" }}>
                           📎 CV
                         </button>
-                      )}
+                      )}{performaCvs.some(cv => cv.source_candidate_id === incoming.sourceCandidateId) && cvSummaryButton(incoming.sourceCandidateId)}
 
                       <div
                         style={{
