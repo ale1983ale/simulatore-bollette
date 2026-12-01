@@ -11848,7 +11848,16 @@ export default function Recruiting({
               <button type="button" onClick={() => changeCalendarMonth(1)} style={{ ...buttonStyle, background: "#e2e8f0" }}>Mese successivo →</button>
             </div>
 
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(7,minmax(120px,1fr))", gap: 1, background: "#cbd5e1", marginTop: 14, border: "1px solid #cbd5e1", overflowX: "auto" }}>
+            <div className="recruiting-month-grid" style={{ display: "grid", gridTemplateColumns: "repeat(7,minmax(120px,1fr))", gap: 1, background: "#cbd5e1", marginTop: 14, border: "1px solid #cbd5e1", overflowX: "auto" }}>
+              <style>{`
+                @media (max-width: 900px) {
+                  .recruiting-month-grid { grid-template-columns: repeat(7, minmax(210px, 1fr)) !important; width:100%; max-width:100%; min-width:0; box-sizing:border-box; overscroll-behavior-x:contain; }
+                  .recruiting-month-grid > div { min-width:0; box-sizing:border-box; overflow:hidden; overflow-wrap:anywhere; }
+                  .recruiting-month-grid [role="button"] { min-width:0; max-width:100%; box-sizing:border-box; overflow-wrap:anywhere; }
+                  .recruiting-month-grid [role="button"] > div { min-width:0; flex-wrap:wrap; }
+                  .recruiting-month-grid button { min-width:0 !important; max-width:100%; white-space:normal !important; overflow-wrap:anywhere; }
+                }
+              `}</style>
               {["LUN", "MAR", "MER", "GIO", "VEN", "SAB", "DOM"].map((day) => (
                 <div key={day} style={{ background: "#f8fafc", padding: 8, textAlign: "center", fontWeight: 900, fontSize: 12 }}>{day}</div>
               ))}
