@@ -10983,7 +10983,7 @@ export default function Recruiting({
                                         flexWrap: "wrap",
                                       }}
                                     >
-                                      <strong>Ultima nota ({formatDate(note.noteDate)}):</strong>
+                                      <strong>Ultima nota ({formatDate(note.noteDate)}):</strong><button type="button" title="Copia la richiesta di sintesi e apri ChatGPT" onClick={async e=>{e.stopPropagation();const prompt="Riassumi questa nota di recruiting in italiano, in massimo 5 punti sintetici. Evidenzia interesse, criticità, accordi e prossima azione solo se presenti. Non inventare informazioni.\n\n"+note.noteText;const copied=await copyPlainText(prompt);if(!copied){setMessage("Impossibile copiare la nota.");return;}setMessage("Richiesta copiata: incollala in ChatGPT e inviala.");window.location.href="https://chatgpt.com/";}} style={{border:"1px solid #a7f3d0",background:"#ecfdf5",color:"#047857",borderRadius:8,padding:"6px 10px",fontSize:12,fontWeight:700,cursor:"pointer"}}>✦ Riassumi con ChatGPT</button>
                                     </div>
 
                                     <div
@@ -14525,7 +14525,7 @@ export default function Recruiting({
                         flexWrap: "wrap",
                       }}
                     >
-                      <strong>Ultima nota ({formatDate(note.noteDate)}):</strong>
+                      <strong>Ultima nota ({formatDate(note.noteDate)}):</strong><button type="button" title="Copia la richiesta di sintesi e apri ChatGPT" onClick={async e=>{e.stopPropagation();const prompt="Riassumi questa nota di recruiting in italiano, in massimo 5 punti sintetici. Evidenzia interesse, criticità, accordi e prossima azione solo se presenti. Non inventare informazioni.\n\n"+note.noteText;const copied=await copyPlainText(prompt);if(!copied){setMessage("Impossibile copiare la nota.");return;}setMessage("Richiesta copiata: incollala in ChatGPT e inviala.");window.location.href="https://chatgpt.com/";}} style={{border:"1px solid #a7f3d0",background:"#ecfdf5",color:"#047857",borderRadius:8,padding:"6px 10px",fontSize:12,fontWeight:700,cursor:"pointer"}}>✦ Riassumi con ChatGPT</button>
                     </div>
                     <div
                       style={{
