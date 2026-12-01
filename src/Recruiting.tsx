@@ -1447,9 +1447,9 @@ export default function Recruiting({
       const prompt="Riassumi questo CV in italiano in soli 3 punti brevi (massimo 80 parole): 1. ATTUALMENTE: ruolo, azienda e attività attuali, se espliciti. 2. ESPERIENZE RECENTI: ultimi ruoli, aziende e periodi rilevanti. 3. ENERGIA: indica SI, NO o NON CHIARO in base alle esperienze esplicite in luce, gas, fotovoltaico o altri ambiti energetici; specifica se commerciali. Non inventare, non dedurre l'occupazione attuale da date ambigue, ometti recapiti e dati personali.\n\n"+body;
       const copied=await copyPlainText(prompt);
       if(!copied)throw new Error("Impossibile copiare il testo del CV.");
-      // CVs contain personal data: do not place their contents in a URL.
-      setMessage("CV copiato: incolla il comando in ChatGPT e invialo.");
-      window.location.href="https://chatgpt.com/";
+      // Prefill ChatGPT using the same link mechanism as note summaries.
+      setMessage("CV copiato: se il collegamento non precompila il testo, incollalo in ChatGPT.");
+      window.location.href="https://chatgpt.com/?q="+encodeURIComponent(prompt);
     } catch(error:any){setMessage("Sintesi CV: "+(error?.message||error));}
     finally{if(task)void task.destroy();setCvLoading(false);}
   };
