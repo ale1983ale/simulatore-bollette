@@ -63,7 +63,7 @@ public class MainActivity extends Activity {
         settings.setBuiltInZoomControls(false);
         settings.setDisplayZoomControls(false);
         settings.setUserAgentString(
-            settings.getUserAgentString() + " GestioneEnergiaAndroid/1.0.8"
+            settings.getUserAgentString() + " GestioneEnergiaAndroid/1.0.12"
         );
 
         CookieManager.getInstance().setAcceptCookie(true);
@@ -112,6 +112,25 @@ public class MainActivity extends Activity {
                     return true;
                 }
                 String host = uri.getHost();
+                if (request.isForMainFrame() && bridgeAllowed() &&
+                    "https".equalsIgnoreCase(scheme) &&
+                    ("chatgpt.com".equalsIgnoreCase(host) || "www.chatgpt.com".equalsIgnoreCase(host))) {
+                    try {
+                        Intent chatIntent = new Intent(Intent.ACTION_VIEW, uri);
+                        chatIntent.addCategory(Intent.CATEGORY_BROWSABLE);
+                        chatIntent.setPackage("com.openai.chatgpt");
+                        startActivity(chatIntent);
+                    } catch (Exception appError) {
+                        try {
+                            Intent browserIntent = new Intent(Intent.ACTION_VIEW, uri);
+                            browserIntent.addCategory(Intent.CATEGORY_BROWSABLE);
+                            startActivity(browserIntent);
+                        } catch (Exception browserError) {
+                            Toast.makeText(MainActivity.this, "Impossibile aprire ChatGPT. Il testo copiato resta negli appunti.", Toast.LENGTH_LONG).show();
+                        }
+                    }
+                    return true;
+                }
                 if ("geo".equalsIgnoreCase(scheme) ||
                     ("https".equalsIgnoreCase(scheme) && host != null &&
                      (host.equalsIgnoreCase("maps.google.com") ||
