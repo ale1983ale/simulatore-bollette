@@ -14827,7 +14827,7 @@ export default function App() {
   const validPunPsvRowsChronological = [...punPsvRows]
     .filter((row) => {
       const mese = normalizeMonthLabel(row.mese);
-      if (!mese || mese.startsWith("FISSO ")) return false;
+      if (!/^(GENNAIO|FEBBRAIO|MARZO|APRILE|MAGGIO|GIUGNO|LUGLIO|AGOSTO|SETTEMBRE|OTTOBRE|NOVEMBRE|DICEMBRE) \d{4}$/.test(mese)) return false;
       return (
         Number(row.mono || 0) !== 0 ||
         Number(row.f1 || 0) !== 0 ||
