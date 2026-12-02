@@ -1453,8 +1453,17 @@ export default function Recruiting({
       (normalizeCvPhone(contact.phone).length >= 9 && normalizeCvPhone(cv.phone) === normalizeCvPhone(contact.phone)) ||
       (Boolean(contact.email) && Boolean(cv.email) && cv.email.trim().toLowerCase() === contact.email.trim().toLowerCase())
     );
+  const isMobileChatGPT=()=>/Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+  const reserveChatGPTWindow=()=>{if(isMobileChatGPT())return null;const w=window.open("about:blank","_blank","popup,width=1100,height=850");if(w)w.opener=null;return w;};
+  const navigateChatGPT=(prompt:string,conversation:string,w:Window|null)=>{
+    if(isMobileChatGPT()){window.location.href="https://chatgpt.com/c/"+conversation+"?q="+encodeURIComponent(prompt);return;}
+    const url="https://chatgpt.com/?q="+encodeURIComponent(prompt);
+    if(w&&!w.closed)w.location.href=url;
+    else if(!window.open(url,"_blank","noopener,noreferrer"))setMessage("Finestra bloccata: consenti i popup oppure apri ChatGPT e incolla il comando copiato.");
+  };
   const summarizeCv = async (sourceId: string) => {
     if(cvLoading)return;
+    const chatWindow=reserveChatGPTWindow();
     setCvLoading(true);
     let task: ReturnType<typeof getDocument> | undefined;
     try {
@@ -1475,8 +1484,8 @@ export default function Recruiting({
       if(!copied)throw new Error("Impossibile copiare il testo del CV.");
       // Prefill ChatGPT using the same link mechanism as note summaries.
       setMessage("CV copiato: se il collegamento non precompila il testo, incollalo in ChatGPT.");
-      window.location.href="https://chatgpt.com/c/6b0eb92a-cbd8-83eb-9b9f-2d5aa0b7ed65?q="+encodeURIComponent(prompt);
-    } catch(error:any){setMessage("Sintesi CV: "+(error?.message||error));}
+      navigateChatGPT(prompt,"6b0eb92a-cbd8-83eb-9b9f-2d5aa0b7ed65",chatWindow);
+    } catch(error:any){chatWindow?.close();setMessage("Sintesi CV: "+(error?.message||error));}
     finally{if(task)void task.destroy();setCvLoading(false);}
   };
   const cvSummaryButton=(sourceId:string)=><button type="button" disabled={cvLoading} title="Riassumi CV con ChatGPT" aria-label="Riassumi CV con ChatGPT" onClick={e=>{e.stopPropagation();void summarizeCv(sourceId);}} style={{display:"inline-flex",alignItems:"center",justifyContent:"center",gap:3,border:"1px solid #a7f3d0",background:"#ecfdf5",color:"#047857",borderRadius:9,padding:"5px 8px",minHeight:32,fontWeight:800,fontSize:12,cursor:"pointer"}}><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round"><path d="M5 3h9l5 5v13H5zM14 3v6h5M8 13h8M8 17h6"/></svg>CV</button>;
@@ -11051,7 +11060,7 @@ export default function Recruiting({
                                         flexWrap: "wrap",
                                       }}
                                     >
-                                      <strong>Ultima nota ({formatDate(note.noteDate)}):</strong><button type="button" aria-label="Riassumi nota con ChatGPT" title="Riassumi nota con ChatGPT" onClick={async e=>{e.stopPropagation();const prompt="Riassumi questa nota di recruiting in italiano in massimo 3-4 punti molto brevi, per un totale indicativo di 50-70 parole. Elimina dettagli secondari e ripetizioni. Mantieni solo interesse del candidato, criticità principali, accordi e prossima azione, se presenti. Non inventare informazioni e non aggiungere introduzioni.\n\n"+note.noteText;const copied=await copyPlainText(prompt);if(!copied){setMessage("Impossibile copiare la nota.");return;}setMessage("Richiesta copiata: incollala in ChatGPT e inviala.");window.location.href="https://chatgpt.com/c/6b0eb994-59c8-83ed-a1c4-d6f77e66e7f5?q="+encodeURIComponent(prompt);}} style={{border:"1px solid #a7f3d0",background:"#ecfdf5",color:"#047857",borderRadius:8,padding:"6px 10px",fontSize:12,fontWeight:700,cursor:"pointer"}}><svg aria-hidden="true" width="24" height="24" viewBox="0 0 48 48" fill="none" stroke="currentColor" strokeWidth="3" strokeLinejoin="round">{[0,60,120,180,240,300].map(angle=><path key={angle} transform={`rotate(${angle} 24 24)`} d="M24 7 C14 1 5 10 9 20 L24 29 L33 24 L33 14 L24 9 L15 14 L15 24"/>)}</svg></button>
+                                      <strong>Ultima nota ({formatDate(note.noteDate)}):</strong><button type="button" aria-label="Riassumi nota con ChatGPT" title="Riassumi nota con ChatGPT" onClick={async e=>{e.stopPropagation();const chatWindow=reserveChatGPTWindow();const prompt="Riassumi questa nota di recruiting in italiano in massimo 3-4 punti molto brevi, per un totale indicativo di 50-70 parole. Elimina dettagli secondari e ripetizioni. Mantieni solo interesse del candidato, criticità principali, accordi e prossima azione, se presenti. Non inventare informazioni e non aggiungere introduzioni.\n\n"+note.noteText;const copied=await copyPlainText(prompt);if(!copied){chatWindow?.close();setMessage("Impossibile copiare la nota.");return;}setMessage("Richiesta copiata: incollala in ChatGPT e inviala.");navigateChatGPT(prompt,"6b0eb994-59c8-83ed-a1c4-d6f77e66e7f5",chatWindow);}} style={{border:"1px solid #a7f3d0",background:"#ecfdf5",color:"#047857",borderRadius:8,padding:"6px 10px",fontSize:12,fontWeight:700,cursor:"pointer"}}><svg aria-hidden="true" width="24" height="24" viewBox="0 0 48 48" fill="none" stroke="currentColor" strokeWidth="3" strokeLinejoin="round">{[0,60,120,180,240,300].map(angle=><path key={angle} transform={`rotate(${angle} 24 24)`} d="M24 7 C14 1 5 10 9 20 L24 29 L33 24 L33 14 L24 9 L15 14 L15 24"/>)}</svg></button>
                                     </div>
 
                                     <div
@@ -14593,7 +14602,7 @@ export default function Recruiting({
                         flexWrap: "wrap",
                       }}
                     >
-                      <strong>Ultima nota ({formatDate(note.noteDate)}):</strong><button type="button" aria-label="Riassumi nota con ChatGPT" title="Riassumi nota con ChatGPT" onClick={async e=>{e.stopPropagation();const prompt="Riassumi questa nota di recruiting in italiano in massimo 3-4 punti molto brevi, per un totale indicativo di 50-70 parole. Elimina dettagli secondari e ripetizioni. Mantieni solo interesse del candidato, criticità principali, accordi e prossima azione, se presenti. Non inventare informazioni e non aggiungere introduzioni.\n\n"+note.noteText;const copied=await copyPlainText(prompt);if(!copied){setMessage("Impossibile copiare la nota.");return;}setMessage("Richiesta copiata: incollala in ChatGPT e inviala.");window.location.href="https://chatgpt.com/c/6b0eb994-59c8-83ed-a1c4-d6f77e66e7f5?q="+encodeURIComponent(prompt);}} style={{border:"1px solid #a7f3d0",background:"#ecfdf5",color:"#047857",borderRadius:8,padding:"6px 10px",fontSize:12,fontWeight:700,cursor:"pointer"}}><svg aria-hidden="true" width="24" height="24" viewBox="0 0 48 48" fill="none" stroke="currentColor" strokeWidth="3" strokeLinejoin="round">{[0,60,120,180,240,300].map(angle=><path key={angle} transform={`rotate(${angle} 24 24)`} d="M24 7 C14 1 5 10 9 20 L24 29 L33 24 L33 14 L24 9 L15 14 L15 24"/>)}</svg></button>
+                      <strong>Ultima nota ({formatDate(note.noteDate)}):</strong><button type="button" aria-label="Riassumi nota con ChatGPT" title="Riassumi nota con ChatGPT" onClick={async e=>{e.stopPropagation();const chatWindow=reserveChatGPTWindow();const prompt="Riassumi questa nota di recruiting in italiano in massimo 3-4 punti molto brevi, per un totale indicativo di 50-70 parole. Elimina dettagli secondari e ripetizioni. Mantieni solo interesse del candidato, criticità principali, accordi e prossima azione, se presenti. Non inventare informazioni e non aggiungere introduzioni.\n\n"+note.noteText;const copied=await copyPlainText(prompt);if(!copied){chatWindow?.close();setMessage("Impossibile copiare la nota.");return;}setMessage("Richiesta copiata: incollala in ChatGPT e inviala.");navigateChatGPT(prompt,"6b0eb994-59c8-83ed-a1c4-d6f77e66e7f5",chatWindow);}} style={{border:"1px solid #a7f3d0",background:"#ecfdf5",color:"#047857",borderRadius:8,padding:"6px 10px",fontSize:12,fontWeight:700,cursor:"pointer"}}><svg aria-hidden="true" width="24" height="24" viewBox="0 0 48 48" fill="none" stroke="currentColor" strokeWidth="3" strokeLinejoin="round">{[0,60,120,180,240,300].map(angle=><path key={angle} transform={`rotate(${angle} 24 24)`} d="M24 7 C14 1 5 10 9 20 L24 29 L33 24 L33 14 L24 9 L15 14 L15 24"/>)}</svg></button>
                     </div>
                     <div
                       style={{
