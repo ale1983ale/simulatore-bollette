@@ -1463,7 +1463,7 @@ export default function Recruiting({
   };
   const summarizeCv = async (sourceId: string) => {
     if(cvLoading)return;
-    const chatWindow=reserveChatGPTWindow();
+    const chatWindow:Window|null=null;
     setCvLoading(true);
     let task: ReturnType<typeof getDocument> | undefined;
     try {
@@ -1480,12 +1480,26 @@ export default function Recruiting({
       const body=pages.join("\n\n").trim();
       if(body.length<40)throw new Error("CV senza testo estraibile: apri il PDF e allegalo manualmente a ChatGPT.");
       const prompt="Riassumi questo CV in italiano in soli 3 punti brevi (massimo 80 parole): 1. ATTUALMENTE: ruolo, azienda e attività attuali, se espliciti. 2. ESPERIENZE RECENTI: ultimi ruoli, aziende e periodi rilevanti. 3. ENERGIA: indica SI, NO o NON CHIARO in base alle esperienze esplicite in luce, gas, fotovoltaico o altri ambiti energetici; specifica se commerciali. Non inventare, non dedurre l'occupazione attuale da date ambigue, ometti recapiti e dati personali.\n\n"+body;
+      if(!isMobileChatGPT()){
+        const dialog=document.createElement("dialog");
+        dialog.style.cssText="max-width:min(650px,90vw);border:1px solid #ccc;border-radius:12px;padding:20px";
+        const heading=document.createElement("h3");heading.textContent="Comando CV pronto";
+        const area=document.createElement("textarea");area.value=prompt;area.readOnly=true;area.style.cssText="width:100%;height:160px;box-sizing:border-box";
+        const info=document.createElement("p");info.textContent="Clicca Copia e apri ChatGPT, poi premi CTRL+V nella chat.";
+        const button=document.createElement("button");button.textContent="COPIA E APRI CHATGPT";
+        const close=document.createElement("button");close.textContent="Chiudi";close.style.marginLeft="12px";
+        dialog.append(heading,info,area,button,close);document.body.append(dialog);
+        dialog.addEventListener("close",()=>dialog.remove());
+        close.onclick=()=>dialog.close();
+        button.onclick=async()=>{area.focus();area.select();let copied=false;try{copied=document.execCommand("copy");}catch{}if(!copied)copied=await copyPlainText(prompt);if(!copied){info.textContent="Copia non riuscita: seleziona il testo e premi CTRL+C.";return;}const w=reserveChatGPTWindow();navigateChatGPT(prompt,"6b0eb92a-cbd8-83eb-9b9f-2d5aa0b7ed65",w);dialog.close();};
+        dialog.showModal();return;
+      }
       const copied=await copyPlainText(prompt);
       if(!copied)setMessage("Copia automatica non riuscita: apertura ChatGPT con il comando nel collegamento.");
       // Prefill ChatGPT using the same link mechanism as note summaries.
       setMessage("CV copiato: se il collegamento non precompila il testo, incollalo in ChatGPT.");
       navigateChatGPT(prompt,"6b0eb92a-cbd8-83eb-9b9f-2d5aa0b7ed65",chatWindow);
-    } catch(error:any){if(chatWindow&&!chatWindow.closed){chatWindow.document.body.textContent="Impossibile preparare il CV: "+(error?.message||error);}setMessage("Sintesi CV: "+(error?.message||error));}
+    } catch(error:any){setMessage("Sintesi CV: "+(error?.message||error));}
     finally{if(task)void task.destroy();setCvLoading(false);}
   };
   const cvSummaryButton=(sourceId:string)=><button type="button" disabled={cvLoading} title="Riassumi CV con ChatGPT" aria-label="Riassumi CV con ChatGPT" onClick={e=>{e.stopPropagation();void summarizeCv(sourceId);}} style={{display:"inline-flex",alignItems:"center",justifyContent:"center",gap:3,border:"1px solid #a7f3d0",background:"#ecfdf5",color:"#047857",borderRadius:9,padding:"5px 8px",minHeight:32,fontWeight:800,fontSize:12,cursor:"pointer"}}><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round"><path d="M5 3h9l5 5v13H5zM14 3v6h5M8 13h8M8 17h6"/></svg>CV</button>;
