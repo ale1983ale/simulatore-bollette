@@ -1502,7 +1502,7 @@ export default function Recruiting({
     } catch(error:any){setMessage("Sintesi CV: "+(error?.message||error));}
     finally{if(task)void task.destroy();setCvLoading(false);}
   };
-  const cvSummaryButton=(sourceId:string)=><button type="button" disabled={cvLoading} title="Riassumi CV con ChatGPT" aria-label="Riassumi CV con ChatGPT" onClick={e=>{e.stopPropagation();void summarizeCv(sourceId);}} style={{display:"inline-flex",alignItems:"center",justifyContent:"center",gap:3,border:"1px solid #a7f3d0",background:"#ecfdf5",color:"#047857",borderRadius:9,padding:"5px 8px",minHeight:32,fontWeight:800,fontSize:12,cursor:"pointer"}}><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round"><path d="M5 3h9l5 5v13H5zM14 3v6h5M8 13h8M8 17h6"/></svg>CV</button>;
+  const cvSummaryButton=(sourceId:string,detail=false)=><button type="button" disabled={cvLoading} title="Riassumi CV con ChatGPT" aria-label="Riassumi CV con ChatGPT" onClick={e=>{e.stopPropagation();void summarizeCv(sourceId);}} style={{display:"inline-flex",alignItems:"center",justifyContent:"center",gap:3,border:"1px solid #a7f3d0",background:"#ecfdf5",color:"#047857",borderRadius:9,padding:"5px 8px",minHeight:detail?40:32,paddingInline:detail?14:8,fontWeight:800,fontSize:detail?14:12,cursor:"pointer"}}><svg aria-hidden="true" width="24" height="24" viewBox="0 0 48 48" fill="none" stroke="currentColor" strokeWidth="3" strokeLinejoin="round">{[0,60,120,180,240,300].map(angle=><path key={angle} transform={`rotate(${angle} 24 24)`} d="M24 7 C14 1 5 10 9 20 L24 29 L33 24 L33 14 L24 9 L15 14 L15 24"/>)}</svg>CV</button>;
   const showCv = async (sourceId: string, name: string) => {
     setCvLoading(true);
     try {
@@ -10128,15 +10128,17 @@ export default function Recruiting({
                       <div style={{display:"flex",alignItems:"center",justifyContent:"center",gap:16,padding:"8px 0",flexBasis:"100%"}}>
                       {(["happy","sad","missed"] as const).map(kind=>{const active=kind==="missed"?!!selectedCandidate.missedCall:selectedCandidate.contactMood===kind;const color=kind==="happy"?"#15803d":"#b91c1c";const label=kind==="happy"?"Faccina felice":kind==="sad"?"Faccina triste":"Chiamata senza risposta";return <button key={kind} type="button" aria-label={label} title={label} aria-pressed={active} disabled={kind==="missed"?missedCallSaving:moodSaving} onClick={()=>{if(kind==="missed")void toggleMissedCall(selectedCandidate);else void saveContactMood(selectedCandidate,active?"none":kind);}} style={{width:58,height:58,display:"grid",placeItems:"center",padding:0,borderRadius:14,border:active?"2px solid "+color:"1px solid #e2e8f0",background:active?(kind==="happy"?"#dcfce7":"#fee2e2"):"#f8fafc",color,transform:active?"scale(1.16)":"scale(1)",opacity:active?1:.65,boxShadow:active?"0 3px 10px "+color+"33":"none",transition:"transform .15s,background .15s,opacity .15s",cursor:"pointer"}}><svg width={active?39:32} height={active?39:32} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{kind==="missed"?<><path d="M3 7c5-5 13-5 18 0l-3 4-4-2V6h-4v3l-4 2z"/><path d="m9 14 6 6m0-6-6 6"/></>:<><circle cx="12" cy="12" r="9.5"/><circle cx="8.5" cy="9" r=".8" fill="currentColor"/><circle cx="15.5" cy="9" r=".8" fill="currentColor"/><path d={kind==="happy"?"M7.5 13.5 Q12 20 16.5 13.5":"M7.5 17 Q12 10.5 16.5 17"}/></>}</svg></button>;})}
                       </div>
+                      <div style={{display:"flex",justifyContent:"center",alignItems:"center",flexWrap:"wrap",gap:8,flexBasis:"100%",padding:"0 0 8px"}}>
                       {findCvForContact(selectedCandidate) && (
                         <button type="button" disabled={cvLoading}
                           title="Visualizza curriculum allegato"
                           onClick={() => { const cv = findCvForContact(selectedCandidate); if (cv) void showCv(cv.source_candidate_id, selectedCandidate.fullName); }}
-                          style={{ ...buttonStyle, padding: "7px 11px", background: "#e0f2fe", color: "#0369a1", border: "1px solid #7dd3fc" }}>
+                          style={{ ...buttonStyle, padding: "7px 14px", minHeight:40, fontSize:14, background: "#e0f2fe", color: "#0369a1", border: "1px solid #7dd3fc" }}>
                           📎 CV
                         </button>
-                      )}{findCvForContact(selectedCandidate) && cvSummaryButton(findCvForContact(selectedCandidate)!.source_candidate_id)}
-                      <button type="button" style={{...buttonStyle,background:"#ecfdf5",color:"#065f46",border:"1px solid #6ee7b7"}} onClick={()=>void openCvSummary(selectedCandidate)}>RIASSUNTO CV</button>
+                      )}{findCvForContact(selectedCandidate) && cvSummaryButton(findCvForContact(selectedCandidate)!.source_candidate_id,true)}
+                      <button type="button" style={{...buttonStyle,minHeight:40,fontSize:14,padding:"7px 14px",background:"#ecfdf5",color:"#065f46",border:"1px solid #6ee7b7"}} onClick={()=>void openCvSummary(selectedCandidate)}>RIASSUNTO CV</button>
+                      </div>
                       {cvSummaryEditor?.id===selectedCandidate.id&&<div role="dialog" aria-label="Riassunto CV" style={{position:"fixed",inset:0,zIndex:10000,background:"#0f172a88",display:"flex",alignItems:"center",justifyContent:"center",padding:16}}>
                         <div style={{background:"white",borderRadius:14,padding:18,width:"100%",maxWidth:650,maxHeight:"85vh",overflowY:"auto",boxSizing:"border-box",color:"#0f172a"}}>
                           <h3 style={{marginTop:0}}>Riassunto CV · {selectedCandidate.fullName}</h3>
