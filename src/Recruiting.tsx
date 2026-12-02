@@ -1419,6 +1419,7 @@ export default function Recruiting({
   const [cvLoading, setCvLoading] = useState(false);
   const [cvSummaryEditor,setCvSummaryEditor]=useState<{id:string;text:string;original:string;loading:boolean;error:string}|null>(null);
   const [cvSummarySaving,setCvSummarySaving]=useState(false);
+  const [cvSummaryPresence,setCvSummaryPresence]=useState<Record<string,boolean>>({});
   const openCvSummary=async(candidate:Candidate)=>{
     if(!ctx)return;
     const id=candidate.id;
@@ -1427,6 +1428,7 @@ export default function Recruiting({
       const {data,error}=await ctx.client.from("recruiting_candidates").select("cv_summary").eq("id",id).eq("owner_key",ctx.ownerKey).single();
       if(error)throw error;
       const value=String(data?.cv_summary||"");
+      setCvSummaryPresence(prev=>({...prev,[id]:!!value.trim()}));
       setCvSummaryEditor(prev=>prev?.id===id?{...prev,text:value,original:value,loading:false}:prev);
     }catch(error:any){setCvSummaryEditor(prev=>prev?.id===id?{...prev,loading:false,error:String(error?.message||error)}:prev);}
   };
@@ -1437,6 +1439,7 @@ export default function Recruiting({
     try{
       const {error}=await ctx.client.from("recruiting_candidates").update({cv_summary:text}).eq("id",id).eq("owner_key",ctx.ownerKey).select("id").single();
       if(error)throw error;
+      setCvSummaryPresence(prev=>({...prev,[id]:!!text.trim()}));
       setCvSummaryEditor(prev=>prev?.id===id?{...prev,original:text}:prev);
       setMessage("Riassunto CV salvato.");
     }catch(error:any){setMessage("Errore salvataggio riassunto CV: "+(error?.message||error));}
@@ -2952,6 +2955,19 @@ export default function Recruiting({
 
   const selectedCandidate =
     candidates.find((candidate) => candidate.id === selectedCandidateId) || null;
+
+  useEffect(()=>{
+    if(!ctx||!selectedCandidateId)return;
+    let active=true;
+    const id=selectedCandidateId;
+    void (async()=>{
+      try{
+        const {data,error}=await ctx.client.from("recruiting_candidates").select("cv_summary").eq("id",id).eq("owner_key",ctx.ownerKey).single();
+        if(active&&!error)setCvSummaryPresence(prev=>({...prev,[id]:!!String(data?.cv_summary||"").trim()}));
+      }catch(error){console.warn("Caricamento stato riassunto CV",error);}
+    })();
+    return ()=>{active=false;};
+  },[ctx,selectedCandidateId]);
 
   useEffect(() => {
     try {
@@ -10137,7 +10153,7 @@ export default function Recruiting({
                           📎 CV
                         </button>
                       )}{findCvForContact(selectedCandidate) && cvSummaryButton(findCvForContact(selectedCandidate)!.source_candidate_id,true)}
-                      <button type="button" style={{...buttonStyle,minHeight:40,fontSize:14,padding:"7px 14px",background:"#ecfdf5",color:"#065f46",border:"1px solid #6ee7b7"}} onClick={()=>void openCvSummary(selectedCandidate)}>RIASSUNTO CV</button>
+                      <button type="button" style={{...buttonStyle,minHeight:40,fontSize:14,padding:"7px 14px",background:cvSummaryPresence[selectedCandidate.id]?"#16a34a":"#ffffff",color:cvSummaryPresence[selectedCandidate.id]?"#ffffff":"#334155",border:cvSummaryPresence[selectedCandidate.id]?"1px solid #16a34a":"1px solid #cbd5e1"}} onClick={()=>void openCvSummary(selectedCandidate)}>RIASSUNTO CV</button>
                       </div>
                       {cvSummaryEditor?.id===selectedCandidate.id&&<div role="dialog" aria-label="Riassunto CV" style={{position:"fixed",inset:0,zIndex:10000,background:"#0f172a88",display:"flex",alignItems:"center",justifyContent:"center",padding:16}}>
                         <div style={{background:"white",borderRadius:14,padding:18,width:"100%",maxWidth:650,maxHeight:"85vh",overflowY:"auto",boxSizing:"border-box",color:"#0f172a"}}>
