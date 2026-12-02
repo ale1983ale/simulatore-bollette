@@ -2250,7 +2250,7 @@ export default function Recruiting({
     ] = await Promise.all([
       active.client
         .from("recruiting_candidates")
-        .select("id,contact_scope,full_name,operational_zone,sector_energy,sector_other,phone,email,company_name,referrer,created_at,updated_at,contact_status,forwarded_to,province_code,region,latitude,longitude,waiting_room_new,is_favorite,is_highlighted,missed_call,contact_mood")
+        .select("id,contact_scope,full_name,operational_zone,sector_energy,sector_other,phone,email,company_name,referrer,created_at,updated_at,contact_status,forwarded_to,province_code,region,latitude,longitude,waiting_room_new,is_favorite,is_highlighted,missed_call,contact_mood,cv_summary")
         .order("full_name", { ascending: true }),
       active.client
         .from("recruiting_notes")
@@ -2341,6 +2341,7 @@ export default function Recruiting({
     seenHrAlertIdsRef.current = new Set(nextAlerts.map(note=>note.id));
     setExistingHrNoteAlerts(nextAlerts);
     const nextAllCandidates = (candidatesResult.data || []).map(candidateFromRow);
+    setCvSummaryPresence(Object.fromEntries((candidatesResult.data||[]).map(row=>[row.id,!!String(row.cv_summary||"").trim()])));
     const nextCandidates = nextAllCandidates.filter(
       (candidate) => candidate.contactScope === contactScope
     );
@@ -9608,7 +9609,7 @@ export default function Recruiting({
                       </div>
 
                       <div className="recruiting-candidate-footer" onClick={event=>event.stopPropagation()} style={{gridColumn:"1 / -1",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:10,paddingTop:12,borderTop:"1px solid #e2e8f0",minWidth:0}}>
-                        <div style={{display:"grid",gridTemplateColumns:"repeat(7,minmax(0,32px))",justifyContent:"center",alignItems:"center",columnGap:6,rowGap:8,maxWidth:"100%",width:"100%",boxSizing:"border-box"}}>
+                        <div style={{display:"grid",gridTemplateColumns:"repeat(8,minmax(0,32px))",justifyContent:"center",alignItems:"center",columnGap:6,rowGap:8,maxWidth:"100%",width:"100%",boxSizing:"border-box"}}>
                                                   <button
                           type="button"
                           title={
@@ -9749,7 +9750,7 @@ export default function Recruiting({
                                 border: "1px solid #7dd3fc", color: "#0369a1", fontSize: 16, cursor: "pointer" }}>
                               📎
                             </button>
-                          )}{findCvForContact(candidate) && cvSummaryButton(findCvForContact(candidate)!.source_candidate_id)}
+                          )}{cvSummaryPresence[candidate.id] && <button type="button" title="Apri riassunto CV salvato" aria-label="Apri riassunto CV salvato" onClick={e=>{e.stopPropagation();void openCvSummary(candidate);}} style={{display:"inline-flex",alignItems:"center",justifyContent:"center",width:32,height:32,padding:0,borderRadius:8,border:"1px solid #16a34a",background:"#16a34a",color:"#fff",cursor:"pointer"}}><svg aria-hidden="true" width="22" height="22" viewBox="0 0 48 48" fill="none" stroke="currentColor" strokeWidth="3" strokeLinejoin="round">{[0,60,120,180,240,300].map(angle=><path key={angle} transform={`rotate(${angle} 24 24)`} d="M24 7 C14 1 5 10 9 20 L24 29 L33 24 L33 14 L24 9 L15 14 L15 24"/>)}</svg></button>}
                           <button
                             type="button"
                             onClick={(event) => {
@@ -10186,16 +10187,7 @@ export default function Recruiting({
                       )}{findCvForContact(selectedCandidate) && cvSummaryButton(findCvForContact(selectedCandidate)!.source_candidate_id,true)}
                       <button type="button" style={{...buttonStyle,minHeight:40,fontSize:14,padding:"7px 14px",background:cvSummaryPresence[selectedCandidate.id]?"#16a34a":"#ffffff",color:cvSummaryPresence[selectedCandidate.id]?"#ffffff":"#334155",border:cvSummaryPresence[selectedCandidate.id]?"1px solid #16a34a":"1px solid #cbd5e1"}} onClick={()=>void openCvSummary(selectedCandidate)}>RIASSUNTO CV</button>
                       </div>
-                      {cvSummaryEditor?.id===selectedCandidate.id&&<div role="dialog" aria-label="Riassunto CV" style={{position:"fixed",inset:0,zIndex:10000,background:"#0f172a88",display:"flex",alignItems:"center",justifyContent:"center",padding:16}}>
-                        <div style={{background:"white",borderRadius:14,padding:18,width:"100%",maxWidth:650,maxHeight:"85vh",overflowY:"auto",boxSizing:"border-box",color:"#0f172a"}}>
-                          <h3 style={{marginTop:0}}>Riassunto CV · {selectedCandidate.fullName}</h3>
-                          {cvSummaryEditor.loading?<p>Caricamento...</p>:cvSummaryEditor.error?<p style={{color:"#b91c1c"}}>{cvSummaryEditor.error}</p>:<textarea aria-label="Testo riassunto CV" placeholder="Incolla qui il riassunto generato da ChatGPT..." value={cvSummaryEditor.text} disabled={cvSummarySaving} onChange={e=>setCvSummaryEditor(prev=>prev?{...prev,text:e.target.value}:prev)} style={{width:"100%",minHeight:230,boxSizing:"border-box",padding:12,border:"1px solid #cbd5e1",borderRadius:9,fontSize:15,lineHeight:1.5,resize:"vertical"}}/>}
-                          <div style={{display:"flex",flexWrap:"wrap",gap:8,marginTop:12}}>
-                            <button type="button" disabled={cvSummarySaving||cvSummaryEditor.loading||!!cvSummaryEditor.error} style={{...buttonStyle,background:"#166534",color:"white"}} onClick={()=>void saveCvSummary()}>SALVA</button>
-                            <button type="button" disabled={cvSummarySaving} style={buttonStyle} onClick={()=>{if(cvSummaryEditor.text===cvSummaryEditor.original||window.confirm("Chiudere senza salvare le modifiche?"))setCvSummaryEditor(null);}}>CHIUDI</button>
-                          </div>
-                        </div>
-                      </div>}
+
 
 
 
@@ -16368,6 +16360,16 @@ export default function Recruiting({
           </div>
         </div>
       </div>}
+      {cvSummaryEditor&&<div role="dialog" aria-label="Riassunto CV" style={{position:"fixed",inset:0,zIndex:10000,background:"#0f172a88",display:"flex",alignItems:"center",justifyContent:"center",padding:16}}>
+                        <div style={{background:"white",borderRadius:14,padding:18,width:"100%",maxWidth:650,maxHeight:"85vh",overflowY:"auto",boxSizing:"border-box",color:"#0f172a"}}>
+                          <h3 style={{marginTop:0}}>Riassunto CV · {allCandidates.find(candidate=>candidate.id===cvSummaryEditor.id)?.fullName||""}</h3>
+                          {cvSummaryEditor.loading?<p>Caricamento...</p>:cvSummaryEditor.error?<p style={{color:"#b91c1c"}}>{cvSummaryEditor.error}</p>:<textarea aria-label="Testo riassunto CV" placeholder="Incolla qui il riassunto generato da ChatGPT..." value={cvSummaryEditor.text} disabled={cvSummarySaving} onChange={e=>setCvSummaryEditor(prev=>prev?{...prev,text:e.target.value}:prev)} style={{width:"100%",minHeight:230,boxSizing:"border-box",padding:12,border:"1px solid #cbd5e1",borderRadius:9,fontSize:15,lineHeight:1.5,resize:"vertical"}}/>}
+                          <div style={{display:"flex",flexWrap:"wrap",gap:8,marginTop:12}}>
+                            <button type="button" disabled={cvSummarySaving||cvSummaryEditor.loading||!!cvSummaryEditor.error} style={{...buttonStyle,background:"#166534",color:"white"}} onClick={()=>void saveCvSummary()}>SALVA</button>
+                            <button type="button" disabled={cvSummarySaving} style={buttonStyle} onClick={()=>{if(cvSummaryEditor.text===cvSummaryEditor.original||window.confirm("Chiudere senza salvare le modifiche?"))setCvSummaryEditor(null);}}>CHIUDI</button>
+                          </div>
+                        </div>
+                      </div>}
       {section === "management" && <RecruitingManagement />}
     </div>
   );
