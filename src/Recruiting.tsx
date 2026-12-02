@@ -1528,6 +1528,36 @@ export default function Recruiting({
   }, []);
 
   const [notes, setNotes] = useState<ContactNote[]>([]);
+  const [noteSummaryPresence,setNoteSummaryPresence]=useState<Record<string,boolean>>({});
+  const [noteSummaryEditor,setNoteSummaryEditor]=useState<{id:string;text:string;original:string;loading:boolean;error:string}|null>(null);
+  const [noteSummarySaving,setNoteSummarySaving]=useState(false);
+  const openNoteSummary=async(note:ContactNote)=>{
+    if(!ctx)return;
+    const id=note.id;
+    setNoteSummaryEditor({id,text:"",original:"",loading:true,error:""});
+    try{
+      const {data,error}=await ctx.client.from("recruiting_notes").select("note_summary").eq("id",id).eq("owner_key",ctx.ownerKey).single();
+      if(error)throw error;
+      const value=String(data?.note_summary||"");
+      setNoteSummaryPresence(prev=>({...prev,[id]:!!value.trim()}));
+      setNoteSummaryEditor(prev=>prev?.id===id?{...prev,text:value,original:value,loading:false}:prev);
+    }catch(error:any){setNoteSummaryEditor(prev=>prev?.id===id?{...prev,loading:false,error:String(error?.message||error)}:prev);}
+  };
+  const saveNoteSummary=async()=>{
+    if(!ctx||!noteSummaryEditor||noteSummaryEditor.loading||noteSummarySaving||noteSummaryEditor.error)return;
+    const {id,text}=noteSummaryEditor;
+    setNoteSummarySaving(true);
+    try{
+      const {error}=await ctx.client.from("recruiting_notes").update({note_summary:text}).eq("id",id).eq("owner_key",ctx.ownerKey).select("id").single();
+      if(error)throw error;
+      setNoteSummaryPresence(prev=>({...prev,[id]:!!text.trim()}));
+      setNoteSummaryEditor(prev=>prev?.id===id?{...prev,original:text}:prev);
+      setMessage("Riassunto nota salvato.");
+    }catch(error:any){setMessage("Errore salvataggio riassunto nota: "+(error?.message||error));}
+    finally{setNoteSummarySaving(false);}
+  };
+  const noteSummaryButton=(note:ContactNote)=><button type="button" title="Riassunto nota" aria-label="Riassunto nota" onClick={e=>{e.stopPropagation();void openNoteSummary(note);}} style={{display:"inline-flex",alignItems:"center",justifyContent:"center",border:noteSummaryPresence[note.id]?"1px solid #16a34a":"1px solid #cbd5e1",background:noteSummaryPresence[note.id]?"#16a34a":"#ffffff",color:noteSummaryPresence[note.id]?"#ffffff":"#334155",borderRadius:8,padding:"6px 10px",cursor:"pointer"}}><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h8"/></svg></button>;
+
   const [hrStatusSyncItems, setHrStatusSyncItems] = useState<
     HrStatusSyncItem[]
   >([]);
@@ -2224,7 +2254,7 @@ export default function Recruiting({
         .order("full_name", { ascending: true }),
       active.client
         .from("recruiting_notes")
-        .select("id,candidate_id,note_date,note_text,called_by_me,hr_sync_pending,created_at")
+        .select("id,candidate_id,note_date,note_text,called_by_me,hr_sync_pending,created_at,note_summary")
         .order("note_date", { ascending: false })
         .order("created_at", { ascending: false }),
       active.client
@@ -2317,6 +2347,7 @@ export default function Recruiting({
     setAllCandidates(nextAllCandidates);
     setCandidates(nextCandidates);
     setNotes((notesResult.data || []).map(noteFromRow));
+    setNoteSummaryPresence(Object.fromEntries((notesResult.data||[]).map(row=>[row.id,!!String(row.note_summary||"").trim()])));
     setHrStatusSyncItems(
       (hrStatusSyncResult.data || []).map((row: any) => ({
         id: String(row.id),
@@ -11092,7 +11123,7 @@ export default function Recruiting({
                                         flexWrap: "wrap",
                                       }}
                                     >
-                                      <strong>Ultima nota ({formatDate(note.noteDate)}):</strong><button type="button" aria-label="Riassumi nota con ChatGPT" title="Riassumi nota con ChatGPT" onClick={async e=>{e.stopPropagation();const chatWindow=reserveChatGPTWindow();const prompt="Riassumi questa nota di recruiting in italiano in massimo 3-4 punti molto brevi, per un totale indicativo di 50-70 parole. Elimina dettagli secondari e ripetizioni. Mantieni solo interesse del candidato, criticità principali, accordi e prossima azione, se presenti. Non inventare informazioni e non aggiungere introduzioni.\n\n"+note.noteText;const copied=await copyPlainText(prompt);if(!copied){chatWindow?.close();setMessage("Impossibile copiare la nota.");return;}setMessage("Richiesta copiata: incollala in ChatGPT e inviala.");navigateChatGPT(prompt,"6b0eb994-59c8-83ed-a1c4-d6f77e66e7f5",chatWindow);}} style={{border:"1px solid #a7f3d0",background:"#ecfdf5",color:"#047857",borderRadius:8,padding:"6px 10px",fontSize:12,fontWeight:700,cursor:"pointer"}}><svg aria-hidden="true" width="24" height="24" viewBox="0 0 48 48" fill="none" stroke="currentColor" strokeWidth="3" strokeLinejoin="round">{[0,60,120,180,240,300].map(angle=><path key={angle} transform={`rotate(${angle} 24 24)`} d="M24 7 C14 1 5 10 9 20 L24 29 L33 24 L33 14 L24 9 L15 14 L15 24"/>)}</svg></button>
+                                      <strong>Ultima nota ({formatDate(note.noteDate)}):</strong><button type="button" aria-label="Riassumi nota con ChatGPT" title="Riassumi nota con ChatGPT" onClick={async e=>{e.stopPropagation();const chatWindow=reserveChatGPTWindow();const prompt="Riassumi questa nota di recruiting in italiano in massimo 3-4 punti molto brevi, per un totale indicativo di 50-70 parole. Elimina dettagli secondari e ripetizioni. Mantieni solo interesse del candidato, criticità principali, accordi e prossima azione, se presenti. Non inventare informazioni e non aggiungere introduzioni.\n\n"+note.noteText;const copied=await copyPlainText(prompt);if(!copied){chatWindow?.close();setMessage("Impossibile copiare la nota.");return;}setMessage("Richiesta copiata: incollala in ChatGPT e inviala.");navigateChatGPT(prompt,"6b0eb994-59c8-83ed-a1c4-d6f77e66e7f5",chatWindow);}} style={{border:"1px solid #a7f3d0",background:"#ecfdf5",color:"#047857",borderRadius:8,padding:"6px 10px",fontSize:12,fontWeight:700,cursor:"pointer"}}><svg aria-hidden="true" width="24" height="24" viewBox="0 0 48 48" fill="none" stroke="currentColor" strokeWidth="3" strokeLinejoin="round">{[0,60,120,180,240,300].map(angle=><path key={angle} transform={`rotate(${angle} 24 24)`} d="M24 7 C14 1 5 10 9 20 L24 29 L33 24 L33 14 L24 9 L15 14 L15 24"/>)}</svg></button>{noteSummaryButton(note)}
                                     </div>
 
                                     <div
@@ -14634,7 +14665,7 @@ export default function Recruiting({
                         flexWrap: "wrap",
                       }}
                     >
-                      <strong>Ultima nota ({formatDate(note.noteDate)}):</strong><button type="button" aria-label="Riassumi nota con ChatGPT" title="Riassumi nota con ChatGPT" onClick={async e=>{e.stopPropagation();const chatWindow=reserveChatGPTWindow();const prompt="Riassumi questa nota di recruiting in italiano in massimo 3-4 punti molto brevi, per un totale indicativo di 50-70 parole. Elimina dettagli secondari e ripetizioni. Mantieni solo interesse del candidato, criticità principali, accordi e prossima azione, se presenti. Non inventare informazioni e non aggiungere introduzioni.\n\n"+note.noteText;const copied=await copyPlainText(prompt);if(!copied){chatWindow?.close();setMessage("Impossibile copiare la nota.");return;}setMessage("Richiesta copiata: incollala in ChatGPT e inviala.");navigateChatGPT(prompt,"6b0eb994-59c8-83ed-a1c4-d6f77e66e7f5",chatWindow);}} style={{border:"1px solid #a7f3d0",background:"#ecfdf5",color:"#047857",borderRadius:8,padding:"6px 10px",fontSize:12,fontWeight:700,cursor:"pointer"}}><svg aria-hidden="true" width="24" height="24" viewBox="0 0 48 48" fill="none" stroke="currentColor" strokeWidth="3" strokeLinejoin="round">{[0,60,120,180,240,300].map(angle=><path key={angle} transform={`rotate(${angle} 24 24)`} d="M24 7 C14 1 5 10 9 20 L24 29 L33 24 L33 14 L24 9 L15 14 L15 24"/>)}</svg></button>
+                      <strong>Ultima nota ({formatDate(note.noteDate)}):</strong><button type="button" aria-label="Riassumi nota con ChatGPT" title="Riassumi nota con ChatGPT" onClick={async e=>{e.stopPropagation();const chatWindow=reserveChatGPTWindow();const prompt="Riassumi questa nota di recruiting in italiano in massimo 3-4 punti molto brevi, per un totale indicativo di 50-70 parole. Elimina dettagli secondari e ripetizioni. Mantieni solo interesse del candidato, criticità principali, accordi e prossima azione, se presenti. Non inventare informazioni e non aggiungere introduzioni.\n\n"+note.noteText;const copied=await copyPlainText(prompt);if(!copied){chatWindow?.close();setMessage("Impossibile copiare la nota.");return;}setMessage("Richiesta copiata: incollala in ChatGPT e inviala.");navigateChatGPT(prompt,"6b0eb994-59c8-83ed-a1c4-d6f77e66e7f5",chatWindow);}} style={{border:"1px solid #a7f3d0",background:"#ecfdf5",color:"#047857",borderRadius:8,padding:"6px 10px",fontSize:12,fontWeight:700,cursor:"pointer"}}><svg aria-hidden="true" width="24" height="24" viewBox="0 0 48 48" fill="none" stroke="currentColor" strokeWidth="3" strokeLinejoin="round">{[0,60,120,180,240,300].map(angle=><path key={angle} transform={`rotate(${angle} 24 24)`} d="M24 7 C14 1 5 10 9 20 L24 29 L33 24 L33 14 L24 9 L15 14 L15 24"/>)}</svg></button>{noteSummaryButton(note)}
                     </div>
                     <div
                       style={{
@@ -16325,6 +16356,18 @@ export default function Recruiting({
         </div>
       )}
 
+
+      {noteSummaryEditor&&<div role="dialog" aria-label="Riassunto nota" style={{position:"fixed",inset:0,zIndex:11000,background:"#0f172a88",display:"flex",alignItems:"center",justifyContent:"center",padding:16}}>
+        <div style={{background:"white",borderRadius:14,padding:18,width:"100%",maxWidth:650,maxHeight:"85vh",overflowY:"auto",boxSizing:"border-box",color:"#0f172a"}}>
+          <h3 style={{marginTop:0}}>Riassunto nota</h3>
+          {noteSummaryEditor.loading?<p>Caricamento...</p>:noteSummaryEditor.error?<p style={{color:"#b91c1c"}}>{noteSummaryEditor.error}</p>:<textarea aria-label="Testo riassunto nota" placeholder="Incolla qui il riassunto generato da ChatGPT..." value={noteSummaryEditor.text} disabled={noteSummarySaving} onChange={e=>setNoteSummaryEditor(prev=>prev?{...prev,text:e.target.value}:prev)} style={{width:"100%",minHeight:230,boxSizing:"border-box",padding:12,border:"1px solid #cbd5e1",borderRadius:9,fontSize:15,lineHeight:1.5,resize:"vertical"}}/>}
+          <div style={{display:"flex",flexWrap:"wrap",gap:8,marginTop:12}}>
+            <button type="button" disabled={noteSummarySaving||noteSummaryEditor.loading||!!noteSummaryEditor.error} style={{...buttonStyle,background:"#166534",color:"white"}} onClick={()=>void saveNoteSummary()}>SALVA</button>
+            <button type="button" disabled={!noteSummaryEditor.text.trim()} style={buttonStyle} onClick={async()=>{const copied=await copyPlainText(noteSummaryEditor.text);setMessage(copied?"Riassunto nota copiato.":"Impossibile copiare il riassunto.");}}>COPIA</button>
+            <button type="button" disabled={noteSummarySaving} style={buttonStyle} onClick={()=>{if(noteSummaryEditor.text===noteSummaryEditor.original||window.confirm("Chiudere senza salvare le modifiche?"))setNoteSummaryEditor(null);}}>CHIUDI</button>
+          </div>
+        </div>
+      </div>}
       {section === "management" && <RecruitingManagement />}
     </div>
   );
