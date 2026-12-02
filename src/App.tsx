@@ -14958,8 +14958,7 @@ latestPunPsvRow
   .filter((row) => {
     const mese = String(row.mese || "").trim().toUpperCase();
 
-    if (!mese) return false;
-    if (mese === "FISSO DOMESTICO" || mese === "FISSO BUSINESS" || mese === "FISSO AD HOC") return false;
+    if (!/^(GENNAIO|FEBBRAIO|MARZO|APRILE|MAGGIO|GIUGNO|LUGLIO|AGOSTO|SETTEMBRE|OTTOBRE|NOVEMBRE|DICEMBRE) \d{4}$/.test(mese)) return false;
 
     return (
       Number(row.mono || 0) !== 0 ||
