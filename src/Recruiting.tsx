@@ -1417,6 +1417,32 @@ export default function Recruiting({
   const [performaCvs, setPerformaCvs] = useState<PerformaCvRecord[]>([]);
   const [cvPopup, setCvPopup] = useState<{ sourceId: string; name: string; url: string } | null>(null);
   const [cvLoading, setCvLoading] = useState(false);
+  const [cvSummaryEditor,setCvSummaryEditor]=useState<{id:string;text:string;original:string;loading:boolean;error:string}|null>(null);
+  const [cvSummarySaving,setCvSummarySaving]=useState(false);
+  const openCvSummary=async(candidate:Candidate)=>{
+    if(!ctx)return;
+    const id=candidate.id;
+    setCvSummaryEditor({id,text:"",original:"",loading:true,error:""});
+    try {
+      const {data,error}=await ctx.client.from("recruiting_candidates").select("cv_summary").eq("id",id).eq("owner_key",ctx.ownerKey).single();
+      if(error)throw error;
+      const value=String(data?.cv_summary||"");
+      setCvSummaryEditor(prev=>prev?.id===id?{...prev,text:value,original:value,loading:false}:prev);
+    }catch(error:any){setCvSummaryEditor(prev=>prev?.id===id?{...prev,loading:false,error:String(error?.message||error)}:prev);}
+  };
+  const saveCvSummary=async()=>{
+    if(!ctx||!cvSummaryEditor||cvSummaryEditor.loading||cvSummarySaving||cvSummaryEditor.error)return;
+    const {id,text}=cvSummaryEditor;
+    setCvSummarySaving(true);
+    try{
+      const {error}=await ctx.client.from("recruiting_candidates").update({cv_summary:text}).eq("id",id).eq("owner_key",ctx.ownerKey).select("id").single();
+      if(error)throw error;
+      setCvSummaryEditor(prev=>prev?.id===id?{...prev,original:text}:prev);
+      setMessage("Riassunto CV salvato.");
+    }catch(error:any){setMessage("Errore salvataggio riassunto CV: "+(error?.message||error));}
+    finally{setCvSummarySaving(false);}
+  };
+
   const [cvZoom, setCvZoom] = useState(1);
   const cvPinchDistance = useRef<number | null>(null);
   const cvPinchStartZoom = useRef(1);
@@ -10087,6 +10113,18 @@ export default function Recruiting({
                           📎 CV
                         </button>
                       )}{findCvForContact(selectedCandidate) && cvSummaryButton(findCvForContact(selectedCandidate)!.source_candidate_id)}
+                      <button type="button" style={{...buttonStyle,background:"#ecfdf5",color:"#065f46",border:"1px solid #6ee7b7"}} onClick={()=>void openCvSummary(selectedCandidate)}>RIASSUNTO CV</button>
+                      {cvSummaryEditor?.id===selectedCandidate.id&&<div role="dialog" aria-label="Riassunto CV" style={{position:"fixed",inset:0,zIndex:10000,background:"#0f172a88",display:"flex",alignItems:"center",justifyContent:"center",padding:16}}>
+                        <div style={{background:"white",borderRadius:14,padding:18,width:"100%",maxWidth:650,maxHeight:"85vh",overflowY:"auto",boxSizing:"border-box",color:"#0f172a"}}>
+                          <h3 style={{marginTop:0}}>Riassunto CV · {selectedCandidate.fullName}</h3>
+                          {cvSummaryEditor.loading?<p>Caricamento...</p>:cvSummaryEditor.error?<p style={{color:"#b91c1c"}}>{cvSummaryEditor.error}</p>:<textarea aria-label="Testo riassunto CV" placeholder="Incolla qui il riassunto generato da ChatGPT..." value={cvSummaryEditor.text} disabled={cvSummarySaving} onChange={e=>setCvSummaryEditor(prev=>prev?{...prev,text:e.target.value}:prev)} style={{width:"100%",minHeight:230,boxSizing:"border-box",padding:12,border:"1px solid #cbd5e1",borderRadius:9,fontSize:15,lineHeight:1.5,resize:"vertical"}}/>}
+                          <div style={{display:"flex",flexWrap:"wrap",gap:8,marginTop:12}}>
+                            <button type="button" disabled={cvSummarySaving||cvSummaryEditor.loading||!!cvSummaryEditor.error} style={{...buttonStyle,background:"#166534",color:"white"}} onClick={()=>void saveCvSummary()}>SALVA</button>
+                            <button type="button" disabled={cvSummarySaving} style={buttonStyle} onClick={()=>{if(cvSummaryEditor.text===cvSummaryEditor.original||window.confirm("Chiudere senza salvare le modifiche?"))setCvSummaryEditor(null);}}>CHIUDI</button>
+                          </div>
+                        </div>
+                      </div>}
+
 
 
                       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
