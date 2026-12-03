@@ -252,6 +252,9 @@ export default function UnifiedAgentManagement({
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [search, setSearch] = useState("");
+  const [columnFilters,setColumnFilters]=useState<Record<string,string[]>>({});
+  const [openColumnFilter,setOpenColumnFilter]=useState<string|null>(null);
+  const columnLabels=["AGENTE","LOGIN","PASSWORD","ADMIN","EMAIL","REPORT","SCHEDA PRODUZ. AGENTE","CELLULARE","ZONA","DM","PROVV.","MAPPA","STATO"];
   const [archivedDiscrepancyKeys, setArchivedDiscrepancyKeys] =
     useState<Set<string>>(() => new Set());
   const [archivedAlertsOpen, setArchivedAlertsOpen] =
@@ -2624,6 +2627,34 @@ export default function UnifiedAgentManagement({
     );
   };
 
+  const columnValue=(row:typeof rows[number],label:string):string=>{
+    const id=String(row.agent.id);
+    const admin=admins.find(item=>Number(item.id)===Number(row.agent.owner_admin_id||0));
+    switch(label){
+      case "AGENTE":return row.fullName.toUpperCase();
+      case "LOGIN":return row.agent.username||"-";
+      case "PASSWORD":return row.agent.password?"PRESENTE":row.agent.password_configured!==false?"DA RIPRISTINARE":"ASSENTE";
+      case "ADMIN":return admin?(String(`${admin.nome||""} ${admin.cognome||""}`).trim()||admin.username||"-"):row.agent.owner_admin_id?`ID ${row.agent.owner_admin_id}`:"-";
+      case "EMAIL":return row.email?.email||"-";
+      case "REPORT":return row.email?.report_notify?"SI":"NO";
+      case "SCHEDA PRODUZ. AGENTE":return (pendingProduction[id]??Boolean(productionPermissions[id]))?"SI":"NO";
+      case "CELLULARE":return row.recruiting?.phone||"-";
+      case "ZONA":return (row.recruiting?.zone||"-").toUpperCase();
+      case "DM":return (row.recruiting?.dm_reference||row.email?.dm||"-").toUpperCase();
+      case "PROVV.":return row.agent.provvigioni_visible?"SI":"NO";
+      case "MAPPA":return row.recruiting?.latitude!=null&&row.recruiting?.longitude!=null?"SI":"NO";
+      case "STATO":return row.email?"EMAIL ABBINATA":"EMAIL NON ABBINATA";
+      default:return "-";
+    }
+  };
+  const filteredColumnRows=rows.filter(row=>Object.entries(columnFilters).every(([label,values])=>!values.length||values.includes(columnValue(row,label))));
+  const hasColumnFilters=Object.values(columnFilters).some(values=>values.length>0);
+  const filterPanel=<div style={{display:"flex",flexWrap:"wrap",gap:8,alignItems:"center",padding:"8px 0"}}>
+    <select aria-label="Colonna da filtrare" value={openColumnFilter||""} onChange={e=>setOpenColumnFilter(e.target.value||null)} style={{padding:8,border:"1px solid #cbd5e1",borderRadius:8}}><option value="">Filtra per colonna...</option>{columnLabels.map(label=><option key={label} value={label}>{label}{columnFilters[label]?.length?" ✓":""}</option>)}</select>
+    {hasColumnFilters&&<button type="button" style={{...buttonStyle,background:"#fee2e2",color:"#991b1b"}} onClick={()=>{setColumnFilters({});setOpenColumnFilter(null);}}>AZZERA FILTRI</button>}
+    {hasColumnFilters&&<span>{filteredColumnRows.length} / {rows.length} agenti</span>}
+    {openColumnFilter&&<div style={{width:"100%",padding:10,border:"1px solid #cbd5e1",borderRadius:8,background:"#f8fafc"}}><strong>{openColumnFilter}</strong><button type="button" style={{...buttonStyle,marginLeft:8}} onClick={()=>setOpenColumnFilter(null)}>CHIUDI</button><button type="button" style={{...buttonStyle,marginLeft:8}} onClick={()=>setColumnFilters(prev=>({...prev,[openColumnFilter]:[]}))}>TUTTI</button><div style={{display:"flex",flexWrap:"wrap",gap:12,maxHeight:180,overflowY:"auto",marginTop:8}}>{Array.from(new Set(rows.map(row=>columnValue(row,openColumnFilter)))).sort((a,b)=>a.localeCompare(b,"it")).map(value=><label key={value} style={{display:"flex",alignItems:"center",gap:5}}><input type="checkbox" checked={(columnFilters[openColumnFilter]||[]).includes(value)} onChange={e=>setColumnFilters(prev=>({...prev,[openColumnFilter]:e.target.checked?[...(prev[openColumnFilter]||[]),value]:(prev[openColumnFilter]||[]).filter(v=>v!==value)}))}/>{value}</label>)}</div></div>}
+  </div>;
   if (loading) {
     return <div style={cardStyle}>Caricamento Gestione Agenti...</div>;
   }
@@ -3276,6 +3307,7 @@ export default function UnifiedAgentManagement({
         </div>
       )}
 
+      {filterPanel}
       <div className="uam-desktop-table" style={{ ...cardStyle, padding: 0, overflow: "hidden" }}>
         <div style={{ overflowX: "auto" }}>
           <table
@@ -3314,14 +3346,14 @@ export default function UnifiedAgentManagement({
                       whiteSpace: "nowrap",
                     }}
                   >
-                    {label}
+                    {label&&<button type="button" aria-label={"Filtra "+label} onClick={()=>setOpenColumnFilter(prev=>prev===label?null:label)} style={{border:0,background:columnFilters[label]?.length?"#dbeafe":"transparent",color:columnFilters[label]?.length?"#1d4ed8":"inherit",font:"inherit",fontWeight:800,cursor:"pointer",padding:3,borderRadius:4}}>{label} {columnFilters[label]?.length?"✓":"▾"}</button>}
                   </th>
                 ))}
               </tr>
             </thead>
 
             <tbody>
-              {rows.map((row) => {
+              {filteredColumnRows.map((row) => {
                 const id = Number(row.agent.id);
                 const isOpen = expandedId === id;
                 const admin = admins.find(
@@ -3528,7 +3560,7 @@ export default function UnifiedAgentManagement({
                 );
               })}
 
-              {!rows.length && (
+              {!filteredColumnRows.length && (
                 <tr>
                   <td
                     colSpan={12}
@@ -3549,7 +3581,7 @@ export default function UnifiedAgentManagement({
       </div>
 
       <div className="uam-mobile-list">
-        {rows.map((row) => {
+        {filteredColumnRows.map((row) => {
           const id = Number(row.agent.id);
           const isOpen = expandedId === id;
           const admin = admins.find(
@@ -3692,7 +3724,7 @@ export default function UnifiedAgentManagement({
           );
         })}
 
-        {!rows.length && (
+        {!filteredColumnRows.length && (
           <div style={{ ...cardStyle, textAlign: "center", color: "#64748b", fontWeight: 800 }}>
             Nessun agente trovato.
           </div>
