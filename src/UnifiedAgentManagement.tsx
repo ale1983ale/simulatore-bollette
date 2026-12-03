@@ -1200,11 +1200,15 @@ export default function UnifiedAgentManagement({
     });
   };
 
-  const openRow = (row: (typeof rows)[number]) => {
+  const openRow = async (row: (typeof rows)[number]) => {
     const id = Number(row.agent.id);
     if (!id) return;
 
-    if (hasUnsavedChanges && !window.confirm("Hai modifiche non salvate. Vuoi uscire senza salvarle?")) return;
+    if (busy) return;
+    if (hasUnsavedChanges) {
+      if (!window.confirm("Hai modifiche non salvate. Vuoi salvarle prima di chiudere? OK = salva, Annulla = resta nella scheda.")) return;
+      if (!(await saveAllChanges())) return;
+    }
     if (expandedId === id) {
       setSavedDraftSnapshot("");
       setExpandedId(null);
@@ -1323,12 +1327,13 @@ export default function UnifiedAgentManagement({
   const saveAllChanges=async()=>{
     if(draft&&savedDraftSnapshot&&JSON.stringify(draft)!==savedDraftSnapshot){
       const row=rows.find(item=>Number(item.agent.id)===expandedId);
-      if(row)await saveRow(row);
+      if(!row||!(await saveRow(row)))return false;
     }
-    if(hasPendingProduction)await savePendingProduction();
+    if(hasPendingProduction&&!(await savePendingProduction()))return false;
+    return true;
   };
   const saveRow = async (row: (typeof rows)[number]) => {
-    if (!draft || !row.agent.id) return;
+    if (!draft || !row.agent.id) return false;
 
     setBusy(true);
     setNotice("");
@@ -1501,11 +1506,13 @@ export default function UnifiedAgentManagement({
       setDraft(null);
       setSavedDraftSnapshot("");
       await loadAll();
+      return true;
     } catch (error: any) {
       console.error(error);
       setNotice(
         "Errore nel salvataggio: " + (error?.message || error)
       );
+      return false;
     } finally {
       setBusy(false);
     }
