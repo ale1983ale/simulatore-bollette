@@ -2657,7 +2657,7 @@ export default function UnifiedAgentManagement({
     const admin=admins.find(item=>Number(item.id)===Number(row.agent.owner_admin_id||0));
     switch(label){
       case "AGENTE":return row.fullName.toUpperCase();
-      case "LOGIN":return (row.agent.username||"-").toLowerCase();
+      case "LOGIN":return row.agent.username||"-";
       case "PASSWORD":return row.agent.password?"PRESENTE":row.agent.password_configured!==false?"DA RIPRISTINARE":"ASSENTE";
       case "ADMIN":return (admin?(String(`${admin.nome||""} ${admin.cognome||""}`).trim()||admin.username||"-"):row.agent.owner_admin_id?`ID ${row.agent.owner_admin_id}`:"-").toUpperCase();
       case "EMAIL":return (row.email?.email||"-").toLowerCase();
@@ -2690,6 +2690,8 @@ export default function UnifiedAgentManagement({
         .uam-mobile-list { display: none; }
         .uam-desktop-table { display: block; }
         .uam-desktop-table tr[data-uam-agent-row] > td { text-transform: lowercase; }
+        .uam-desktop-table tr[data-uam-agent-row] > td:nth-child(2),
+        .uam-desktop-table tr[data-uam-agent-row] > td:nth-child(3) { text-transform: none; }
         .uam-desktop-table tr[data-uam-agent-row] > td:nth-child(1),
         .uam-desktop-table tr[data-uam-agent-row] > td:nth-child(4),
         .uam-desktop-table tr[data-uam-agent-row] > td:nth-child(8),
