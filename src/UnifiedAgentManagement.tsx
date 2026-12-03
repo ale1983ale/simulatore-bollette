@@ -369,8 +369,8 @@ export default function UnifiedAgentManagement({
       setRecruitingAgents(
         (recruitingResult.data || []).map((row: any) => ({
           id: String(row.id),
-          first_name: String(row.first_name || ""),
-          last_name: String(row.last_name || ""),
+          first_name: String(row.first_name || "").toLocaleUpperCase("it"),
+          last_name: String(row.last_name || "").toLocaleUpperCase("it"),
           phone: String(row.phone || ""),
           zone: String(row.zone || ""),
           region: String(row.region || ""),
@@ -1464,8 +1464,8 @@ export default function UnifiedAgentManagement({
 
           const payload = {
             owner_key: ctx.ownerKey,
-            first_name: String(row.agent.nome || "").trim(),
-            last_name: String(row.agent.cognome || "").trim(),
+            first_name: String(row.agent.nome || "").trim().toLocaleUpperCase("it"),
+            last_name: String(row.agent.cognome || "").trim().toLocaleUpperCase("it"),
             phone: draft.phone.trim(),
             zone: draft.zone.trim(),
             region,
@@ -1701,8 +1701,8 @@ export default function UnifiedAgentManagement({
 
         const payload = {
           owner_key: ctx.ownerKey,
-          first_name: nome,
-          last_name: cognome,
+          first_name: nome.toLocaleUpperCase("it"),
+          last_name: cognome.toLocaleUpperCase("it"),
           phone: createDraft.phone.trim(),
           zone: createDraft.zone.trim(),
           region,
