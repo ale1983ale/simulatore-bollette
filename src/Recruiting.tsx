@@ -2435,8 +2435,8 @@ export default function Recruiting({
       selectedCandidateIdRef.current;
     const rememberedCandidateStillExists =
       Boolean(rememberedCandidateId) &&
-      nextCandidates.some(
-        (candidate) => candidate.id === rememberedCandidateId
+      nextAllCandidates.some(
+        (candidate) => candidate.id === rememberedCandidateId && (candidate.contactScope === contactScope || !contactsOnly)
       );
 
     if (!rememberedCandidateId && nextCandidates.length) {
@@ -2986,7 +2986,7 @@ export default function Recruiting({
   }, []);
 
   const selectedCandidate =
-    candidates.find((candidate) => candidate.id === selectedCandidateId) || null;
+    (section === "all_contacts" && !contactsOnly ? allCandidates : candidates).find((candidate) => candidate.id === selectedCandidateId) || null;
 
   useEffect(()=>{
     if(!ctx||!selectedCandidateId)return;
@@ -4713,6 +4713,7 @@ export default function Recruiting({
 
   const openCandidateFullDetails = (candidateId: string) => {
     setContactEditMode(false);
+    selectedCandidateIdRef.current = candidateId;
     setSelectedCandidateId(candidateId);
 
     window.setTimeout(() => {
