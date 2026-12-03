@@ -2657,15 +2657,15 @@ export default function UnifiedAgentManagement({
     const admin=admins.find(item=>Number(item.id)===Number(row.agent.owner_admin_id||0));
     switch(label){
       case "AGENTE":return row.fullName.toUpperCase();
-      case "LOGIN":return row.agent.username||"-";
+      case "LOGIN":return (row.agent.username||"-").toLowerCase();
       case "PASSWORD":return row.agent.password?"PRESENTE":row.agent.password_configured!==false?"DA RIPRISTINARE":"ASSENTE";
-      case "ADMIN":return admin?(String(`${admin.nome||""} ${admin.cognome||""}`).trim()||admin.username||"-"):row.agent.owner_admin_id?`ID ${row.agent.owner_admin_id}`:"-";
-      case "EMAIL":return row.email?.email||"-";
+      case "ADMIN":return (admin?(String(`${admin.nome||""} ${admin.cognome||""}`).trim()||admin.username||"-"):row.agent.owner_admin_id?`ID ${row.agent.owner_admin_id}`:"-").toUpperCase();
+      case "EMAIL":return (row.email?.email||"-").toLowerCase();
       case "REPORT":return row.email?.report_notify?"SI":"NO";
       case "SCHEDA PRODUZ. AGENTE":return (pendingProduction[id]??Boolean(productionPermissions[id]))?"SI":"NO";
       case "CELLULARE":return row.recruiting?.phone||"-";
       case "ZONA":return (row.recruiting?.zone||"-").toUpperCase();
-      case "DM":return (row.recruiting?.dm_reference||row.email?.dm||"-").toUpperCase();
+      case "DM":return (row.recruiting?.dm_reference||row.email?.dm||"-").toLowerCase();
       case "PROVV.":return row.agent.provvigioni_visible?"SI":"NO";
       case "MAPPA":return row.recruiting?.latitude!=null&&row.recruiting?.longitude!=null?"SI":"NO";
       case "STATO":return row.email?"EMAIL ABBINATA":"EMAIL NON ABBINATA";
@@ -2689,6 +2689,12 @@ export default function UnifiedAgentManagement({
       <style>{`
         .uam-mobile-list { display: none; }
         .uam-desktop-table { display: block; }
+        .uam-desktop-table tr[data-uam-agent-row] > td { text-transform: lowercase; }
+        .uam-desktop-table tr[data-uam-agent-row] > td:nth-child(1),
+        .uam-desktop-table tr[data-uam-agent-row] > td:nth-child(4),
+        .uam-desktop-table tr[data-uam-agent-row] > td:nth-child(8),
+        .uam-desktop-table tr[data-uam-agent-row] > td:nth-child(9) { text-transform: uppercase; }
+        .uam-desktop-table tr[data-uam-agent-row] > td > button { text-transform: none; }
         .uam-desktop-table table { table-layout: fixed; font-size: clamp(10px, .76vw, 13px); }
         .uam-desktop-table table > thead > tr > th,
         .uam-desktop-table table > tbody > tr[data-uam-agent-row] > td { padding: 7px 4px !important; white-space: normal !important; overflow-wrap: anywhere; }
