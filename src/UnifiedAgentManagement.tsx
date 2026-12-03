@@ -2664,6 +2664,14 @@ export default function UnifiedAgentManagement({
       <style>{`
         .uam-mobile-list { display: none; }
         .uam-desktop-table { display: block; }
+        .uam-desktop-table table { table-layout: fixed; font-size: clamp(10px, .76vw, 13px); }
+        .uam-desktop-table table > thead > tr > th,
+        .uam-desktop-table table > tbody > tr[data-uam-agent-row] > td { padding: 7px 4px !important; white-space: normal !important; overflow-wrap: anywhere; }
+        .uam-desktop-table table > thead > tr > th { font-size: 10px !important; }
+        .uam-desktop-table table > thead > tr > th > button { white-space: normal; padding: 2px !important; }
+        .uam-desktop-table table > tbody > tr[data-uam-agent-row] > td > button { font-size: 10px; padding: 4px !important; }
+        .uam-desktop-table table > tbody > tr:not([data-uam-agent-row]) > td { font-size: 14px; }
+
         @media (max-width: 800px) {
           .uam-desktop-table { display: none !important; }
           .uam-mobile-list {
@@ -3314,9 +3322,10 @@ export default function UnifiedAgentManagement({
             style={{
               width: "100%",
               borderCollapse: "collapse",
-              minWidth: 1220,
+              minWidth: 0,
             }}
           >
+            <colgroup>{[13,10,8,7,15,4,7,8,7,7,4,4,3,3].map((w,i)=><col key={i} style={{width:w+"%"}}/>)}</colgroup>
             <thead>
               <tr style={{ background: "#f8fafc" }}>
                 {[
@@ -3545,7 +3554,7 @@ export default function UnifiedAgentManagement({
                     {isOpen && draft && (
                       <tr>
                         <td
-                          colSpan={12}
+                          colSpan={14}
                           style={{
                             padding: 14,
                             background: "#eef6ff",
@@ -3563,7 +3572,7 @@ export default function UnifiedAgentManagement({
               {!filteredColumnRows.length && (
                 <tr>
                   <td
-                    colSpan={12}
+                    colSpan={14}
                     style={{
                       padding: 20,
                       textAlign: "center",
