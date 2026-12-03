@@ -1228,8 +1228,8 @@ function crmZoneHint(event: CrmCalendarEvent) {
 function activeAgentFromRow(row: any): ActiveAgent {
   return {
     id: String(row.id),
-    firstName: String(row.first_name || ""),
-    lastName: String(row.last_name || ""),
+    firstName: String(row.first_name || "").toLocaleUpperCase("it"),
+    lastName: String(row.last_name || "").toLocaleUpperCase("it"),
     phone: String(row.phone || ""),
     zone: String(row.zone || ""),
     region: String(row.region || ""),
