@@ -53,6 +53,8 @@ type Macroarea = {
 };
 
 type EditDraft = {
+  nome: string;
+  cognome: string;
   username: string;
   password: string;
   ownerAdminId: number | "";
@@ -795,6 +797,8 @@ export default function UnifiedAgentManagement({
       setExpandedId(agentId);
       setEditDmCustomOpen(false);
       setDraft({
+        nome: String(login.nome||"").toUpperCase(),
+        cognome: String(login.cognome||"").toUpperCase(),
         username: login.username || "",
         password: login.password || "",
         ownerAdminId: login.owner_admin_id || "",
@@ -1136,6 +1140,8 @@ export default function UnifiedAgentManagement({
       setExpandedId(id);
       setEditDmCustomOpen(false);
       setDraft({
+        nome: String(item.login.nome||"").toUpperCase(),
+        cognome: String(item.login.cognome||"").toUpperCase(),
         username: item.login.username || "",
         password: item.login.password || "",
         ownerAdminId: item.login.owner_admin_id || "",
@@ -1219,7 +1225,9 @@ export default function UnifiedAgentManagement({
     setExpandedId(id);
     setEditDmCustomOpen(false);
     const nextDraft:EditDraft = {
-      username: row.agent.username || "",
+      nome: String(row.agent.nome||"").toUpperCase(),
+        cognome: String(row.agent.cognome||"").toUpperCase(),
+        username: row.agent.username || "",
       password: row.agent.password || "",
       ownerAdminId: row.agent.owner_admin_id || "",
       email: row.email?.email || "",
@@ -1340,7 +1348,11 @@ export default function UnifiedAgentManagement({
 
     try {
       const agentId = Number(row.agent.id);
-      const canonicalName = row.fullName.trim();
+      const nome=draft.nome.trim().toUpperCase();
+      const cognome=draft.cognome.trim().toUpperCase();
+      if(!nome||!cognome)throw new Error("Nome e cognome obbligatori");
+      const canonicalName=`${nome} ${cognome}`;
+      if(rows.some(item=>Number(item.agent.id)!==agentId&&normalizeName(item.fullName)===normalizeName(canonicalName)))throw new Error("Esiste già un agente con questo nominativo");
 
       await adminAgentUpdate({
         id: agentId,
@@ -1374,7 +1386,7 @@ export default function UnifiedAgentManagement({
         recipientIndex = nextRecipients.findIndex(
           (item) =>
             normalizeName(item.agenzia) ===
-            normalizeName(canonicalName)
+            normalizeName(row.fullName)
         );
       }
 
@@ -1472,8 +1484,8 @@ export default function UnifiedAgentManagement({
 
           const payload = {
             owner_key: ctx.ownerKey,
-            first_name: String(row.agent.nome || "").trim().toLocaleUpperCase("it"),
-            last_name: String(row.agent.cognome || "").trim().toLocaleUpperCase("it"),
+            first_name: nome,
+            last_name: cognome,
             phone: draft.phone.trim(),
             zone: draft.zone.trim(),
             region,
@@ -1499,6 +1511,11 @@ export default function UnifiedAgentManagement({
         }
       }
 
+      if(canonicalName!==row.fullName.trim()){
+        const token=await getAdminSessionToken();
+        const {error}=await supabase.rpc("admin_agent_rename",{p_session_token:token,p_agent_id:agentId,p_nome:nome,p_cognome:cognome});
+        if(error)throw error;
+      }
       setNotice(
         `${canonicalName}: impostazioni aggiornate in un'unica operazione.`
       );
@@ -2367,6 +2384,7 @@ export default function UnifiedAgentManagement({
           <div style={{ fontWeight: 950, color: "#0f2d69", marginBottom: 10 }}>
             🔐 LOGIN
           </div>
+          <div style={{display:"grid",gridTemplateColumns:"repeat(2,minmax(0,1fr))",gap:10,marginBottom:10}}>{(["nome","cognome"] as const).map(field=><label key={field} style={{fontSize:11,fontWeight:900}}>{field.toUpperCase()}<input style={inputStyle} value={draft[field]} onChange={e=>setDraft({...draft,[field]:e.target.value.toUpperCase()})}/></label>)}</div>
           <div
             className="uam-responsive-grid"
             style={{
