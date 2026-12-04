@@ -9372,8 +9372,7 @@ export default function Recruiting({
                         ? `${filteredCandidates.length} SU ${candidates.length}`
                         : candidates.length}
                     </span>
-
-
+                  </div>
                 </div>
 
                 <div className="recruiting-contact-list-controls">
