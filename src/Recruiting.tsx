@@ -7771,7 +7771,7 @@ export default function Recruiting({
         }
 
         .recruiting-contact-list-scroll {
-          max-height: 840px;
+          max-height: 900px;
           overflow: auto;
           display: grid;
           align-content: start;
@@ -7796,7 +7796,7 @@ export default function Recruiting({
         .recruiting-candidate-card {
           display: grid;
           grid-template-columns: minmax(0, 1fr);
-          gap: 10px;
+          gap: 3px;
           align-items: center;
           min-width: 0;
         }
@@ -7913,12 +7913,12 @@ export default function Recruiting({
           }
 
           .recruiting-contact-list-scroll {
-            max-height: 760px;
+            max-height: 900px;
           }
 
           .recruiting-candidate-card {
             grid-template-columns: minmax(0, 1fr);
-            gap: 8px;
+            gap: 3px;
           }
 
           .recruiting-status-column {
@@ -9567,7 +9567,7 @@ export default function Recruiting({
                       style={{
                         position: "relative",
                         textAlign: "center",
-                        border: `${candidate.waitingRoomNew ? 8 : 6}px solid ${statusStyle.border}`,
+                        border: `${candidate.waitingRoomNew ? 5 : 4}px solid ${statusStyle.border}`,
                         background: candidate.status === "KO"
                           ? "#fee2e2"
                           : candidate.status === "DA_CHIAMARE"
@@ -9581,16 +9581,16 @@ export default function Recruiting({
                           ? "0 0 0 3px rgba(37,99,235,.22)"
                           : "0 2px 7px rgba(15,23,42,.06)",
                         borderRadius: 10,
-                        padding: 11,
+                        padding: 5,
                         cursor: "pointer",
                         fontFamily: "inherit",
                         fontSize: 12,
-                        lineHeight: 1.35,
+                        lineHeight: 1.2,
                       }}
                     >
                       <div style={{ minWidth: 0, paddingRight: (candidate.missedCall&&(candidate.contactMood==="happy"||candidate.contactMood==="sad"))?"min(44%,200px)":(candidate.missedCall||candidate.contactMood==="happy"||candidate.contactMood==="sad")?"min(22%,100px)":0,paddingLeft:(candidate.missedCall&&(candidate.contactMood==="happy"||candidate.contactMood==="sad"))?"min(44%,200px)":(candidate.missedCall||candidate.contactMood==="happy"||candidate.contactMood==="sad")?"min(22%,100px)":0, textAlign: "center" }}>
-                        {(candidate.contactMood==="happy"||candidate.contactMood==="sad")&&<button type="button" title="Apri commento faccina" onClick={e=>{e.stopPropagation();void openMoodNote(candidate);}} onKeyDown={e=>e.stopPropagation()} aria-label={candidate.contactMood==="happy"?"Faccina felice":"Faccina triste"} style={{position:"absolute",top:10,right:12,width:"min(20%,90px)",height:70,display:"grid",placeItems:"center",color:"#ffffff",background:candidate.contactMood==="happy"?"#16a34a":"#dc2626",border:"1px solid "+(candidate.contactMood==="happy"?"#86efac":"#fca5a5"),borderRadius:12,cursor:"pointer",padding:0}}><svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><circle cx="12" cy="12" r="9.5"/><circle cx="8.5" cy="9" r=".8" fill="currentColor"/><circle cx="15.5" cy="9" r=".8" fill="currentColor"/><path d={candidate.contactMood==="happy"?"M7.5 13.5 Q12 20 16.5 13.5":"M7.5 17 Q12 10.5 16.5 17"}/></svg></button>}
-                        {candidate.missedCall&&<div role="img" aria-label="Chiamata senza risposta" title="Chiamata senza risposta" style={{position:"absolute",top:10,right:(candidate.contactMood==="happy"||candidate.contactMood==="sad")?"calc(min(20%,90px) + 20px)":12,width:"min(20%,90px)",height:70,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:3,color:"#dc2626",background:"#ffffff",border:"1px solid #fca5a5",borderRadius:12}}><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 7c5-5 13-5 18 0l-3 4-4-2V6h-4v3l-4 2z"/><path d="m9 14 6 6m0-6-6 6"/></svg><span style={{fontSize:9,fontWeight:800,lineHeight:1.1}}>NON RISPOSTO</span></div>}
+                        {(candidate.contactMood==="happy"||candidate.contactMood==="sad")&&<button type="button" title="Apri commento faccina" onClick={e=>{e.stopPropagation();void openMoodNote(candidate);}} onKeyDown={e=>e.stopPropagation()} aria-label={candidate.contactMood==="happy"?"Faccina felice":"Faccina triste"} style={{position:"absolute",top:5,right:12,width:"min(20%,62px)",height:44,display:"grid",placeItems:"center",color:"#ffffff",background:candidate.contactMood==="happy"?"#16a34a":"#dc2626",border:"1px solid "+(candidate.contactMood==="happy"?"#86efac":"#fca5a5"),borderRadius:12,cursor:"pointer",padding:0}}><svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><circle cx="12" cy="12" r="9.5"/><circle cx="8.5" cy="9" r=".8" fill="currentColor"/><circle cx="15.5" cy="9" r=".8" fill="currentColor"/><path d={candidate.contactMood==="happy"?"M7.5 13.5 Q12 20 16.5 13.5":"M7.5 17 Q12 10.5 16.5 17"}/></svg></button>}
+                        {candidate.missedCall&&<div role="img" aria-label="Chiamata senza risposta" title="Chiamata senza risposta" style={{position:"absolute",top:5,right:(candidate.contactMood==="happy"||candidate.contactMood==="sad")?"calc(min(20%,62px) + 16px)":12,width:"min(20%,62px)",height:44,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:3,color:"#dc2626",background:"#ffffff",border:"1px solid #fca5a5",borderRadius:12}}><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 7c5-5 13-5 18 0l-3 4-4-2V6h-4v3l-4 2z"/><path d="m9 14 6 6m0-6-6 6"/></svg><span style={{fontSize:7,fontWeight:800,lineHeight:1.1}}>NON RISPOSTO</span></div>}
                         <div
                           style={{
                             fontWeight: 700,
@@ -9602,7 +9602,7 @@ export default function Recruiting({
 
                         <div
                           style={{
-                            marginTop: 5,
+                            marginTop: 2,
                             color: "#dc2626",
                             fontSize: 12,
                             fontWeight: 700,
@@ -9631,7 +9631,7 @@ export default function Recruiting({
 
                         <div
                           style={{
-                            marginTop: 4,
+                            marginTop: 1,
                             fontSize: 12,
                             fontWeight: 700,
                           }}
@@ -9643,7 +9643,7 @@ export default function Recruiting({
                         </div>
                       </div>
 
-                      <div className="recruiting-candidate-footer" onClick={event=>event.stopPropagation()} style={{gridColumn:"1 / -1",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:10,paddingTop:12,borderTop:"1px solid #e2e8f0",minWidth:0}}>
+                      <div className="recruiting-candidate-footer" onClick={event=>event.stopPropagation()} style={{gridColumn:"1 / -1",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:3,paddingTop:3,borderTop:"1px solid #e2e8f0",minWidth:0}}>
                         <div style={{display:"grid",gridTemplateColumns:"repeat(8,minmax(0,32px))",justifyContent:"center",alignItems:"center",columnGap:6,rowGap:8,maxWidth:"100%",width:"100%",boxSizing:"border-box"}}>
                                                   <button
                           type="button"
@@ -9847,7 +9847,7 @@ export default function Recruiting({
                               width: "100%",
                               boxSizing: "border-box",
                               borderRadius: 9,
-                              padding: "8px 9px",
+                              padding: "3px 7px",
                               fontSize: 11,
                               fontWeight: 900,
                               border: `1px solid ${statusStyle.border}`,
@@ -10161,19 +10161,19 @@ export default function Recruiting({
                         const expanded = expandedLatestNoteIds.has(candidate.id);
                         return (
                           <div onClick={event => event.stopPropagation()}
-                            style={{ minWidth: 0, marginTop: 5, padding: "7px 9px", background: "#eef2ff",
+                            style={{ minWidth: 0, marginTop: 1, padding: "3px 6px", background: "#eef2ff",
                               border: "1px solid #c7d2fe", borderRadius: 8, textAlign: "left",
                               display: "flex", alignItems: "flex-start", gap: 7 }}>
                             <span aria-hidden="true" style={{ color: "#4f46e5", fontSize: 15 }}>▤</span>
-                            <div style={{ flex: 1, minWidth: 0, color: "#1e293b", fontSize: 11, lineHeight: 1.4 }}>
+                            <div style={{ flex: 1, minWidth: 0, color: "#1e293b", fontSize: 11, lineHeight: 1.2 }}>
                               <strong>Ultima nota ({note.noteDate ? note.noteDate.slice(0, 10).split("-").reverse().join("/") : "data non disponibile"}): </strong>
                               <span style={expanded ? { whiteSpace: "pre-wrap", overflowWrap: "anywhere" } : {
-                                display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical",
+                                display: "-webkit-box", WebkitLineClamp: 1, WebkitBoxOrient: "vertical",
                                 overflow: "hidden", overflowWrap: "anywhere", whiteSpace: "pre-wrap"
                               }}>{note.noteText}</span>
                             </div>
                             <button type="button" aria-label={expanded ? "Riduci nota" : "Espandi nota"}
-                              title={expanded ? "Mostra solo due righe" : "Leggi tutta la nota"}
+                              title={expanded ? "Mostra anteprima" : "Leggi tutta la nota"}
                               onClick={event => { event.stopPropagation(); setExpandedLatestNoteIds(previous => {
                                 const next = new Set(previous);
                                 if (next.has(candidate.id)) next.delete(candidate.id); else next.add(candidate.id);
