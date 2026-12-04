@@ -255,6 +255,8 @@ const PUN_PSV_MONTHS = [
 const INITIAL_PUN_PSV_ROWS: PunPsvRow[] = [
   { mese: "FISSO DOMESTICO", mono: 0, f1: 0, f2: 0, f3: 0, psv: 0 },
   { mese: "FISSO BUSINESS", mono: 0, f1: 0, f2: 0, f3: 0, psv: 0 },
+  { mese: "FISSO DOMESTICO 24 MESI", mono: 0, f1: 0, f2: 0, f3: 0, psv: 0 },
+  { mese: "FISSO BUSINESS 24 MESI", mono: 0, f1: 0, f2: 0, f3: 0, psv: 0 },
   { mese: "FISSO AD HOC", mono: 0, f1: 0, f2: 0, f3: 0, psv: 0 },
   { mese: "+ BILANCIATA DOMESTICA", mono: 0, f1: 0, f2: 0, f3: 0, psv: 0 },
   { mese: "+ BILANCIATA BUSINESS", mono: 0, f1: 0, f2: 0, f3: 0, psv: 0 },
@@ -712,6 +714,8 @@ function getProvvigioniOfferType(offer: string): ProvvigioniOfferType {
 const FIXED_COMPETENCE_MONTHS = [
   "FISSO DOMESTICO",
   "FISSO BUSINESS",
+  "FISSO DOMESTICO 24 MESI",
+  "FISSO BUSINESS 24 MESI",
   "FISSO AD HOC",
   BALANCED_DOMESTIC_NAME,
   BALANCED_BUSINESS_NAME,
@@ -724,6 +728,15 @@ const isFixedCompetenceMonth = (month: string) =>
       (typeof FIXED_COMPETENCE_MONTHS)[number]
   );
 
+const sicuraName = (name: string) => {
+  const key = String(name || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  const match = key.match(/^SICURA(DOMESTIC[OA]|BUSINESS)(12MESI|24MESI)?$/);
+  return match ? "+SICURA " + (match[1] === "BUSINESS" ? "BUSINESS" : "DOMESTICO") + " " + (match[2] === "24MESI" ? "24" : "12") + " MESI" : name;
+};
+const fixedSicuraLabel = (domestic: boolean, offer: string) =>
+  (domestic ? "FISSO DOMESTICO" : "FISSO BUSINESS") + (sicuraName(offer).endsWith("24 MESI") ? " 24 MESI" : "");
+const standardFixedMonth = (month: string) => /^FISSO (DOMESTICO|BUSINESS)( 24 MESI)?$/.test(month);
+const fixedDisplayLabel = (label: string) => /^(FISSO DOMESTICO|FISSO BUSINESS)$/.test(label) ? label + " 12 MESI" : label;
 const isSicuraOffer = (offer: string) =>
   normalizeOfferName(offer).includes("SICURA");
 
@@ -2873,7 +2886,7 @@ function selectField(
       >
         {options.map((o)=>(
           <option key={o} value={o}>
-            {optionLabel ? optionLabel(o) : (o || "-")}
+            {optionLabel ? optionLabel(o) : (fixedDisplayLabel(o) || "-")}
           </option>
         ))}
       </select>
@@ -2926,7 +2939,7 @@ function highlightedSelectField(
       >
         {options.map((o) => (
           <option key={o} value={o}>
-            {optionLabel ? optionLabel(o) : (o || "-")}
+            {optionLabel ? optionLabel(o) : (fixedDisplayLabel(o) || "-")}
           </option>
         ))}
       </select>
@@ -3081,13 +3094,13 @@ function calcEnergia(
   const row2 = punPsvRows.find((x) => x.mese === d.mese2) || punPsvRows[0];
 
   const fissoDomesticoRow =
-    punPsvRows.find((x) => x.mese === "FISSO DOMESTICO") || punPsvRows[0];
+    punPsvRows.find((x) => x.mese === fixedSicuraLabel(true, d.offerta)) || punPsvRows[0];
 
   const fissoBusinessRow =
-    punPsvRows.find((x) => x.mese === "FISSO BUSINESS") || punPsvRows[0];
+    punPsvRows.find((x) => x.mese === fixedSicuraLabel(false, d.offerta)) || punPsvRows[0];
 
-  const mese1IsFisso = d.mese1 === "FISSO DOMESTICO" || d.mese1 === "FISSO BUSINESS";
-  const mese2IsFisso = d.mese2 === "FISSO DOMESTICO" || d.mese2 === "FISSO BUSINESS";
+  const mese1IsFisso = standardFixedMonth(d.mese1);
+  const mese2IsFisso = standardFixedMonth(d.mese2);
 
   const mese1UsaMeseDisp = mese1IsFisso || d.mese1 === "FISSO AD HOC";
   const mese2UsaMeseDisp = mese2IsFisso || d.mese2 === "FISSO AD HOC";
@@ -3375,9 +3388,7 @@ function calcGas(
     punPsvRows.find(
       (x) =>
         x.mese ===
-        (String(d.uso || "").toUpperCase() === "DOMESTICO"
-          ? "FISSO DOMESTICO"
-          : "FISSO BUSINESS")
+        fixedSicuraLabel(String(d.uso || "").toUpperCase() === "DOMESTICO", d.offerta)
     ) || { psv: 0 };
 
   const periodPrice = (period: string) => {
@@ -3613,7 +3624,7 @@ function Energia({
   const [s, setS] = useState(
     () => ({
       ...energyDraftRef.current!.state,
-      offerta: normalizeBalancedOffer(energyDraftRef.current!.state.offerta, energyDraftRef.current!.state.tipo),
+      offerta: sicuraName(normalizeBalancedOffer(energyDraftRef.current!.state.offerta, energyDraftRef.current!.state.tipo)),
     })
   );
   const [energyCompatibilityDriver, setEnergyCompatibilityDriver] =
@@ -3693,7 +3704,7 @@ function Energia({
     const restored = {
       ...buildEnergyInitialState(),
       ...storedState,
-      offerta: normalizeBalancedOffer(String(storedState.offerta || ""), String(storedState.tipo || "")),
+      offerta: sicuraName(normalizeBalancedOffer(String(storedState.offerta || ""), String(storedState.tipo || ""))),
       tipologiaOfferta:
         storedState.tipologiaOfferta ||
         (isSicuraOffer(String(storedState.offerta || "")) ||
@@ -3828,7 +3839,7 @@ function Energia({
       );
 
     const fixedLabels = [
-      isDomestic ? "FISSO DOMESTICO" : "FISSO BUSINESS",
+      fixedSicuraLabel(isDomestic, s.offerta),
       "FISSO AD HOC",
     ];
 
@@ -3848,6 +3859,7 @@ function Energia({
     s.mese1,
     s.tipo,
     s.tipologiaOfferta,
+    s.offerta,
   ]);
   
   
@@ -3860,7 +3872,7 @@ function Energia({
 
   const mesiOrdinati = [...punPsvRows]
   .filter((m) => {
-    if (m.mese === "FISSO DOMESTICO" || m.mese === "FISSO BUSINESS" || m.mese === "FISSO AD HOC") return true;
+    if (standardFixedMonth(m.mese) || m.mese === "FISSO AD HOC") return true;
     return (
       n(m.mono) !== 0 ||
       n(m.f1) !== 0 ||
@@ -3902,9 +3914,7 @@ function Energia({
 
   const energyAllMonthOptions = energyFixedMode
     ? [
-        energyIsDomestic
-          ? "FISSO DOMESTICO"
-          : "FISSO BUSINESS",
+        fixedSicuraLabel(energyIsDomestic, s.offerta),
         "FISSO AD HOC",
       ]
     : mesiOrdinati
@@ -4022,14 +4032,14 @@ function Energia({
 
   const energyReferenceRows = useMemo(() => {
     const isDomestic = ["RESIDENTE", "NON RESIDENTE", "RESIDENTE CANONE ESENTE"].includes(s.tipo);
-    const actualFixedLabel = isDomestic ? "FISSO DOMESTICO" : "FISSO BUSINESS";
+    const actualFixedLabel = fixedSicuraLabel(isDomestic, s.offerta);
     const actualFixedRow =
       punPsvRows.find((row) => row.mese === actualFixedLabel) || punPsvRows[0];
 
     const buildRow = (selectedMonth: string, index: number) => {
       if (!selectedMonth) return null;
 
-      if (selectedMonth === "FISSO DOMESTICO" || selectedMonth === "FISSO BUSINESS") {
+      if (standardFixedMonth(selectedMonth)) {
         return {
           label: `Mese ${index} · ${actualFixedLabel}`,
           value: `FISSO · F1 ${referencePriceFormat(n(actualFixedRow?.f1))} · F2 ${referencePriceFormat(n(actualFixedRow?.f2))} · F3 ${referencePriceFormat(n(actualFixedRow?.f3))} · F0 ${referencePriceFormat(n(actualFixedRow?.mono))} €/kWh`,
@@ -4058,7 +4068,7 @@ function Energia({
     }
 
     return result.filter(Boolean) as Array<{ label: string; value: string }>;
-  }, [s.mese1, s.mese2, s.fatturazione, s.tipo, punPsvRows, r.spreadEff]);
+  }, [s.mese1, s.mese2, s.fatturazione, s.tipo, s.offerta, punPsvRows, r.spreadEff]);
 
   const [dispCpAutoMode, setDispCpAutoMode] = useState(true);
 
@@ -4866,7 +4876,7 @@ return (
       style={{
         display: "grid",
         gridTemplateColumns:
-          s.mese1 === "FISSO DOMESTICO" || s.mese1 === "FISSO BUSINESS" || s.mese1 === "FISSO AD HOC"
+          standardFixedMonth(s.mese1) || s.mese1 === "FISSO AD HOC"
             ? isMobile
               ? "1fr"
               : "1fr 1fr"
@@ -4881,7 +4891,7 @@ return (
         energyAllMonthOptions
       )}
 
-      {(s.mese1 === "FISSO DOMESTICO" || s.mese1 === "FISSO BUSINESS" || s.mese1 === "FISSO AD HOC") &&
+      {(standardFixedMonth(s.mese1) || s.mese1 === "FISSO AD HOC") &&
         selectField(
           "Mese DISP + CP.Mrk",
           s.meseRifTabella1,
@@ -4911,7 +4921,7 @@ return (
       style={{
         display: "grid",
         gridTemplateColumns:
-          s.mese2 === "FISSO DOMESTICO" || s.mese2 === "FISSO BUSINESS" || s.mese2 === "FISSO AD HOC"
+          standardFixedMonth(s.mese2) || s.mese2 === "FISSO AD HOC"
             ? isMobile
               ? "1fr"
               : "1fr 1fr"
@@ -4926,7 +4936,7 @@ return (
         ["", ...energySecondaryMonthOptions]
       )}
 
-      {(s.mese2 === "FISSO DOMESTICO" || s.mese2 === "FISSO BUSINESS" || s.mese2 === "FISSO AD HOC") &&
+      {(standardFixedMonth(s.mese2) || s.mese2 === "FISSO AD HOC") &&
         selectField(
           "Mese DISP + CP.Mrk",
           s.meseRifTabella2,
@@ -5788,7 +5798,7 @@ function Gas({
   }
 
   const [s, setS] = useState(
-    () => gasDraftRef.current!.state
+    () => ({ ...gasDraftRef.current!.state, offerta: sicuraName(gasDraftRef.current!.state.offerta) })
   );
   const [gasCompatibilityDriver, setGasCompatibilityDriver] =
     useState<"uso" | "offerta">("uso");
@@ -5867,6 +5877,7 @@ function Gas({
     const restored = {
       ...buildGasInitialState(),
       ...storedState,
+      offerta: sicuraName(String(storedState.offerta || "")),
       tipologiaOfferta:
         storedState.tipologiaOfferta ||
         (isSicuraOffer(String(storedState.offerta || "")) ||
@@ -5981,9 +5992,7 @@ function Gas({
       );
 
     const fixedLabels = [
-      s.uso === "DOMESTICO"
-        ? "FISSO DOMESTICO"
-        : "FISSO BUSINESS",
+      fixedSicuraLabel(s.uso === "DOMESTICO", s.offerta),
       "FISSO AD HOC",
     ];
 
@@ -6005,6 +6014,7 @@ function Gas({
     s.periodo1,
     s.uso,
     s.tipologiaOfferta,
+    s.offerta,
   ]);
 
     const [isMobile, setIsMobile] = useState(window.innerWidth < 768);
@@ -6041,7 +6051,7 @@ function Gas({
 
   const mesiOrdinati = [...punPsvRows]
   .filter((m) => {
-    if (m.mese === "FISSO DOMESTICO" || m.mese === "FISSO BUSINESS" || m.mese === "FISSO AD HOC") return true;
+    if (standardFixedMonth(m.mese) || m.mese === "FISSO AD HOC") return true;
     return n(m.psv) !== 0;
   })
   .sort((a, b) => {
@@ -6122,9 +6132,7 @@ function Gas({
       punPsvRows.find(
         (row) =>
           row.mese ===
-          (s.uso === "DOMESTICO"
-            ? "FISSO DOMESTICO"
-            : "FISSO BUSINESS")
+          fixedSicuraLabel(s.uso === "DOMESTICO", s.offerta)
       ) || null;
 
     return selectedPeriods
@@ -6168,7 +6176,7 @@ function Gas({
 
   const gasMonthOptions = gasFixedMode
     ? [
-        s.uso === "DOMESTICO" ? "FISSO DOMESTICO" : "FISSO BUSINESS",
+        fixedSicuraLabel(s.uso === "DOMESTICO", s.offerta),
         "FISSO AD HOC",
       ]
     : mesiOrdinati
@@ -8367,7 +8375,7 @@ function Listini({
       ))
       .map((offer) => ({
         ...offer,
-        nome: normalizeBalancedOffer(offer.nome),
+        nome: sicuraName(normalizeBalancedOffer(offer.nome)),
         allowedCustomerGroups: balancedCustomerGroups(offer.nome) || offer.allowedCustomerGroups,
       }))
       .filter((offer, i, all) => all.findIndex((row) => row.nome === offer.nome) === i);
@@ -15552,7 +15560,7 @@ useEffect(() => {
           .map((offer) =>
             ["+FISSO DEDICATA", "FISSO DEDICATA", "+SICURADEDICATA", "SICURADEDICATA", "+SICURA DEDICATA", "SICURA DEDICATA"].includes(offer.nome)
               ? { ...offer, nome: "+SICURA DEDICATA" }
-              : { ...offer, nome: normalizeBalancedOffer(offer.nome),
+              : { ...offer, nome: sicuraName(normalizeBalancedOffer(offer.nome)),
                   ...(["BILANCIATA", "+BILANCIATA"].includes(normalizeOfferName(offer.nome))
                     ? { visibile: true } : {}) }
           )
@@ -15564,6 +15572,13 @@ useEffect(() => {
             mergedEnergyOffers.push(baseOffer);
           }
         });
+        for (const domestic of [true, false]) {
+          const prefix = "+SICURA " + (domestic ? "DOMESTICO" : "BUSINESS");
+          const base = mergedEnergyOffers.find(o => o.nome === prefix + " 12 MESI");
+          if (base && !mergedEnergyOffers.some(o => o.nome === prefix + " 24 MESI")) {
+            mergedEnergyOffers.push({ ...base, nome: prefix + " 24 MESI", allowedCustomerGroups: (domestic ? ["DOMESTICI"] : ["BTA", "MT"]) as EnergyCustomerGroup[] });
+          }
+        }
         setEnergyOffers(mergedEnergyOffers);
       }
 
@@ -15592,7 +15607,7 @@ useEffect(() => {
           .map((offer) =>
             ["+FISSO DEDICATA", "FISSO DEDICATA", "+SICURADEDICATA", "SICURADEDICATA", "+SICURA DEDICATA", "SICURA DEDICATA"].includes(offer.nome)
               ? { ...offer, nome: "+SICURA DEDICATA" }
-              : offer
+              : { ...offer, nome: sicuraName(offer.nome) }
           )
           .filter((offer) => !obsoleteGasOfferNames.has(offer.nome))
           .filter((offer, index, arr) => arr.findIndex((item) => item.nome === offer.nome) === index);
@@ -15602,6 +15617,13 @@ useEffect(() => {
             mergedGasOffers.push(baseOffer);
           }
         });
+        for (const domestic of [true, false]) {
+          const prefix = "+SICURA " + (domestic ? "DOMESTICO" : "BUSINESS");
+          const base = mergedGasOffers.find(o => o.nome === prefix + " 12 MESI");
+          if (base && !mergedGasOffers.some(o => o.nome === prefix + " 24 MESI")) {
+            mergedGasOffers.push({ ...base, nome: prefix + " 24 MESI", allowedCustomerGroups: (domestic ? ["DOMESTICO"] : ["BUSINESS"]) as GasOffer["allowedCustomerGroups"] });
+          }
+        }
         setGasOffers(mergedGasOffers);
       }
 
@@ -16307,9 +16329,8 @@ const renderAdminContent = () => {
                     : undefined,
                 }}
               >
-                <div>{row.mese}</div>
-                {(row.mese === "FISSO DOMESTICO" ||
-                  row.mese === "FISSO BUSINESS") && (
+                <div>{fixedDisplayLabel(row.mese)}</div>
+                {standardFixedMonth(row.mese) && (
                   <div
                     style={{
                       marginTop: 2,
