@@ -9297,20 +9297,6 @@ export default function Recruiting({
                       style={{background:"#15803d",color:"#fff",border:0,borderRadius:9,padding:"9px 14px",fontWeight:800,cursor:"pointer",whiteSpace:"nowrap"}}>
                       📊 EXPORT
                     </button>
-                    <h3 style={{ marginTop: 0, marginBottom: 0, fontSize: "clamp(15px, 4vw, 21px)", whiteSpace: "nowrap" }}>
-                      Lista nominativi
-                    </h3>
-                    <span
-                      style={{
-                        color: "#dc2626",
-                        fontSize: 17,
-                        fontWeight: 950,
-                      }}
-                    >
-                      {hasActiveContactFilters
-                        ? `${filteredCandidates.length} SU ${candidates.length}`
-                        : candidates.length}
-                    </span>
                   <div style={{display:"flex",alignItems:"center",gap:6,marginLeft:"auto",flexShrink:0,flexWrap:"wrap"}}>
                   <button
                     type="button"
@@ -9371,6 +9357,22 @@ export default function Recruiting({
                   {(["missed","happy","sad"] as const).map(kind=>{const active=badgeFilters.includes(kind);const label=kind==="missed"?"Non risposto":kind==="happy"?"Faccina verde":"Faccina rossa";const color=kind==="happy"?"#16a34a":"#dc2626";return <button key={kind} type="button" title={label} aria-label={label} aria-pressed={active} onClick={()=>setBadgeFilters(prev=>prev.includes(kind)?prev.filter(v=>v!==kind):[...prev,kind])} style={{width:36,height:36,padding:0,borderRadius:999,border:active?"2px solid #0f172a":"1px solid #cbd5e1",background:active&&kind!=="missed"?color:"#fff",color:active&&kind!=="missed"?"#fff":color,boxShadow:active?"0 0 0 2px #94a3b8":"none",display:"grid",placeItems:"center",cursor:"pointer"}}><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">{kind==="missed"?<><path d="M3 7c5-5 13-5 18 0l-3 4-4-2V6h-4v3l-4 2z"/><path d="m9 14 6 6m0-6-6 6"/></>:<><circle cx="12" cy="12" r="9.5"/><circle cx="8.5" cy="9" r=".8" fill="currentColor"/><circle cx="15.5" cy="9" r=".8" fill="currentColor"/><path d={kind==="happy"?"M7.5 13.5 Q12 20 16.5 13.5":"M7.5 17 Q12 10.5 16.5 17"}/></>}</svg></button>;})}
                   </div>
                   </div>
+                  <div style={{display:"flex",alignItems:"center",gap:7,flexWrap:"wrap"}}>
+                    <h3 style={{ marginTop: 0, marginBottom: 0, fontSize: "clamp(15px, 4vw, 21px)", whiteSpace: "nowrap" }}>
+                      Lista nominativi
+                    </h3>
+                    <span
+                      style={{
+                        color: "#dc2626",
+                        fontSize: 17,
+                        fontWeight: 950,
+                      }}
+                    >
+                      {hasActiveContactFilters
+                        ? `${filteredCandidates.length} SU ${candidates.length}`
+                        : candidates.length}
+                    </span>
+
 
                 </div>
 
