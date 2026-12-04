@@ -9389,7 +9389,7 @@ export default function Recruiting({
                         fontWeight: 950,
                       }}
                     >
-                      {filteredCandidates.length}
+                      {`${excludedStatusFilters.length ? candidates.filter(candidate => excludedStatusFilters.includes(candidate.status)).length : filteredCandidates.length} SU ${candidates.length}`}
                     </span>
                   </div>
                 </div>
