@@ -4175,6 +4175,29 @@ export default function Recruiting({
   };
 
   const [missedCallSaving,setMissedCallSaving]=useState(false);
+  const [moodNoteEditor,setMoodNoteEditor]=useState<{id:Candidate["id"];name:string;text:string;original:string;error?:string;loading:boolean}|null>(null);
+  const [moodNoteSaving,setMoodNoteSaving]=useState(false);
+  const openMoodNote=async(candidate:Candidate)=>{
+    if(!ctx)return;
+    setMoodNoteEditor({id:candidate.id,name:candidate.fullName,text:"",original:"",loading:true});
+    try{
+      const {data,error}=await ctx.client.from("recruiting_candidates").select("contact_mood_note").eq("id",candidate.id).eq("owner_key",ctx.ownerKey).single();
+      if(error)throw error;
+      const text=String(data?.contact_mood_note||"");
+      setMoodNoteEditor(prev=>prev?.id===candidate.id?{...prev,text,original:text,loading:false}:prev);
+    }catch(error:any){setMoodNoteEditor(prev=>prev?.id===candidate.id?{...prev,loading:false,error:String(error?.message||error)}:prev);}
+  };
+  const saveMoodNote=async()=>{
+    if(!ctx||!moodNoteEditor||moodNoteSaving)return;
+    setMoodNoteSaving(true);
+    try{
+      const {data,error}=await ctx.client.from("recruiting_candidates").update({contact_mood_note:moodNoteEditor.text}).eq("id",moodNoteEditor.id).eq("owner_key",ctx.ownerKey).select("id").single();
+      if(error||!data)throw error||new Error("Salvataggio non riuscito");
+      setMoodNoteEditor(null);
+    }catch(error:any){setMoodNoteEditor(prev=>prev?{...prev,error:String(error?.message||error)}:prev);}
+    finally{setMoodNoteSaving(false);}
+  };
+
   const [moodSaving,setMoodSaving]=useState(false);
   const saveContactMood=async(candidate:Candidate,mood:"none"|"happy"|"sad")=>{if(!ctx||moodSaving)return;setMoodSaving(true);try{const {data,error}=await ctx.client.from("recruiting_candidates").update({contact_mood:mood}).eq("id",candidate.id).eq("owner_key",ctx.ownerKey).select("id").single();if(error||!data)throw error||new Error("Contatto non aggiornato");setCandidates(current=>current.map(item=>item.id===candidate.id?{...item,contactMood:mood}:item));setAllCandidates(current=>current.map(item=>item.id===candidate.id?{...item,contactMood:mood}:item));}catch(error:any){setMessage("Errore nel salvataggio faccina: "+(error?.message||error));}finally{setMoodSaving(false);}};
   const toggleMissedCall=async(candidate:Candidate)=>{if(!ctx||missedCallSaving)return;setMissedCallSaving(true);const next=!candidate.missedCall;try{const {data,error}=await ctx.client.from("recruiting_candidates").update({missed_call:next}).eq("id",candidate.id).eq("owner_key",ctx.ownerKey).select("id").single();if(error||!data)throw error||new Error("Contatto non aggiornato");setCandidates(current=>current.map(item=>item.id===candidate.id?{...item,missedCall:next}:item));setAllCandidates(current=>current.map(item=>item.id===candidate.id?{...item,missedCall:next}:item));}catch(error:any){setMessage("Errore nel salvataggio chiamata senza risposta: "+(error?.message||error));}finally{setMissedCallSaving(false);}};
@@ -9555,7 +9578,7 @@ export default function Recruiting({
                       }}
                     >
                       <div style={{ minWidth: 0, paddingRight: (candidate.missedCall&&(candidate.contactMood==="happy"||candidate.contactMood==="sad"))?"min(44%,200px)":(candidate.missedCall||candidate.contactMood==="happy"||candidate.contactMood==="sad")?"min(22%,100px)":0,paddingLeft:(candidate.missedCall&&(candidate.contactMood==="happy"||candidate.contactMood==="sad"))?"min(44%,200px)":(candidate.missedCall||candidate.contactMood==="happy"||candidate.contactMood==="sad")?"min(22%,100px)":0, textAlign: "center" }}>
-                        {(candidate.contactMood==="happy"||candidate.contactMood==="sad")&&<div role="img" aria-label={candidate.contactMood==="happy"?"Faccina felice":"Faccina triste"} style={{position:"absolute",top:10,right:12,width:"min(20%,90px)",height:70,display:"grid",placeItems:"center",color:"#ffffff",background:candidate.contactMood==="happy"?"#16a34a":"#dc2626",border:"1px solid "+(candidate.contactMood==="happy"?"#86efac":"#fca5a5"),borderRadius:12}}><svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><circle cx="12" cy="12" r="9.5"/><circle cx="8.5" cy="9" r=".8" fill="currentColor"/><circle cx="15.5" cy="9" r=".8" fill="currentColor"/><path d={candidate.contactMood==="happy"?"M7.5 13.5 Q12 20 16.5 13.5":"M7.5 17 Q12 10.5 16.5 17"}/></svg></div>}
+                        {(candidate.contactMood==="happy"||candidate.contactMood==="sad")&&<button type="button" title="Apri commento faccina" onClick={e=>{e.stopPropagation();void openMoodNote(candidate);}} onKeyDown={e=>e.stopPropagation()} aria-label={candidate.contactMood==="happy"?"Faccina felice":"Faccina triste"} style={{position:"absolute",top:10,right:12,width:"min(20%,90px)",height:70,display:"grid",placeItems:"center",color:"#ffffff",background:candidate.contactMood==="happy"?"#16a34a":"#dc2626",border:"1px solid "+(candidate.contactMood==="happy"?"#86efac":"#fca5a5"),borderRadius:12,cursor:"pointer",padding:0}}><svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><circle cx="12" cy="12" r="9.5"/><circle cx="8.5" cy="9" r=".8" fill="currentColor"/><circle cx="15.5" cy="9" r=".8" fill="currentColor"/><path d={candidate.contactMood==="happy"?"M7.5 13.5 Q12 20 16.5 13.5":"M7.5 17 Q12 10.5 16.5 17"}/></svg></button>}
                         {candidate.missedCall&&<div role="img" aria-label="Chiamata senza risposta" title="Chiamata senza risposta" style={{position:"absolute",top:10,right:(candidate.contactMood==="happy"||candidate.contactMood==="sad")?"calc(min(20%,90px) + 20px)":12,width:"min(20%,90px)",height:70,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:3,color:"#dc2626",background:"#ffffff",border:"1px solid #fca5a5",borderRadius:12}}><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 7c5-5 13-5 18 0l-3 4-4-2V6h-4v3l-4 2z"/><path d="m9 14 6 6m0-6-6 6"/></svg><span style={{fontSize:9,fontWeight:800,lineHeight:1.1}}>NON RISPOSTO</span></div>}
                         <div
                           style={{
@@ -16350,6 +16373,17 @@ export default function Recruiting({
       )}
 
 
+      {moodNoteEditor&&<div role="dialog" aria-modal="true" aria-label="Commento faccina" style={{position:"fixed",inset:0,zIndex:12000,background:"#0f172a88",display:"flex",alignItems:"center",justifyContent:"center",padding:16}}>
+        <div style={{background:"white",borderRadius:14,padding:18,width:"100%",maxWidth:650,maxHeight:"85vh",overflowY:"auto",boxSizing:"border-box",color:"#0f172a"}}>
+          <h3 style={{marginTop:0}}>Commento faccina · {moodNoteEditor.name}</h3>
+          {moodNoteEditor.error&&<p style={{color:"#b91c1c"}}>{moodNoteEditor.error}</p>}
+          {moodNoteEditor.loading?<p>Caricamento...</p>:<textarea aria-label="Commento faccina" placeholder="Scrivi o incolla il testo..." value={moodNoteEditor.text} disabled={moodNoteSaving} onChange={e=>setMoodNoteEditor(prev=>prev?{...prev,text:e.target.value}:prev)} style={{width:"100%",minHeight:230,boxSizing:"border-box",padding:12,border:"1px solid #cbd5e1",borderRadius:9,fontSize:15,lineHeight:1.5,resize:"vertical"}}/>}
+          <div style={{display:"flex",gap:8,marginTop:12}}>
+            <button type="button" disabled={moodNoteSaving||moodNoteEditor.loading||!!moodNoteEditor.error} style={{...buttonStyle,background:"#166534",color:"white"}} onClick={()=>void saveMoodNote()}>SALVA</button>
+            <button type="button" disabled={moodNoteSaving} style={buttonStyle} onClick={()=>{if(moodNoteEditor.text===moodNoteEditor.original||window.confirm("Chiudere senza salvare le modifiche?"))setMoodNoteEditor(null);}}>CHIUDI</button>
+          </div>
+        </div>
+      </div>}
       {noteSummaryEditor&&<div role="dialog" aria-label="Riassunto nota" style={{position:"fixed",inset:0,zIndex:11000,background:"#0f172a88",display:"flex",alignItems:"center",justifyContent:"center",padding:16}}>
         <div style={{background:"white",borderRadius:14,padding:18,width:"100%",maxWidth:650,maxHeight:"85vh",overflowY:"auto",boxSizing:"border-box",color:"#0f172a"}}>
           <h3 style={{marginTop:0}}>Riassunto nota</h3>
