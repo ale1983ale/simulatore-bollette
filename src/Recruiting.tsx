@@ -9389,9 +9389,7 @@ export default function Recruiting({
                         fontWeight: 950,
                       }}
                     >
-                      {hasActiveContactFilters
-                        ? `${filteredCandidates.length} SU ${candidates.length}`
-                        : candidates.length}
+                      {filteredCandidates.length}
                     </span>
                   </div>
                 </div>
