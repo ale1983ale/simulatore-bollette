@@ -7745,6 +7745,27 @@ export default function Recruiting({
           min-height: 0;
         }
 
+        @media (min-width: 821px) {
+          .recruiting-contact-layout {
+            align-items: stretch;
+          }
+          .recruiting-contact-list-card {
+            display: flex;
+            flex-direction: column;
+            min-height: 900px;
+            height: 100%;
+            box-sizing: border-box;
+          }
+          .recruiting-contact-list-card > .recruiting-contact-list-header {
+            flex: 0 0 auto;
+          }
+          .recruiting-contact-list-card > .recruiting-contact-list-scroll {
+            flex: 1 1 0;
+            min-height: 0;
+            max-height: none;
+          }
+        }
+
         .recruiting-contact-list-header {
           display: grid;
           grid-template-columns: minmax(0, 1fr);
