@@ -10310,7 +10310,7 @@ export default function Recruiting({
                             onClick={() => setContactEditMode(true)}
                             style={{
                               ...buttonStyle,
-                              padding: "7px 10px",
+                              padding: "5px 10px",
                               background: "#0f172a",
                               color: "white",
                             }}
@@ -10420,41 +10420,45 @@ export default function Recruiting({
                           display: "grid",
                           gridTemplateColumns:
                             "repeat(auto-fit,minmax(190px,1fr))",
-                          gap: 10,
+                          gap: 14,
                           marginTop: 14,
+                          padding: 16,
+                          border: "1px solid #e2e8f0",
+                          borderRadius: 12,
+                          background: "#f8fafc",
                         }}
                       >
-                        <div>
-                          <label style={labelStyle}>Nome e cognome</label>
-                          <div style={{ fontWeight: 900 }}>
+                        <div style={{gridColumn:"1 / -1",borderBottom:"1px solid #e2e8f0",paddingBottom:12}}>
+                          <label style={{...labelStyle,fontSize:10,fontWeight:600,letterSpacing:".045em",textTransform:"uppercase",color:"#64748b",marginBottom:5,display:"block"}}>Nome e cognome</label>
+                          <div style={{ fontWeight: 800,fontSize:22,color:"#17365d",overflowWrap:"anywhere" }}>
                             {selectedCandidate.fullName}
                           </div>
                         </div>
 
                         <div>
-                          <label style={labelStyle}>Città / zona operativa</label>
-                          <div style={{ fontWeight: 900 }}>
+                          <label style={{...labelStyle,fontSize:10,fontWeight:600,letterSpacing:".045em",textTransform:"uppercase",color:"#64748b",marginBottom:5,display:"block"}}>Città / zona operativa</label>
+                          <div style={{ fontWeight: 600 }}>
                             {(selectedCandidate.operationalZone || "—").toLocaleUpperCase("it")}
                           </div>
                         </div>
 
                         <div>
-                          <label style={labelStyle}>Provincia</label>
-                          <div style={{ fontWeight: 900 }}>
+                          <label style={{...labelStyle,fontSize:10,fontWeight:600,letterSpacing:".045em",textTransform:"uppercase",color:"#64748b",marginBottom:5,display:"block"}}>Provincia</label>
+                          <div style={{ fontWeight: 600 }}>
                             {(selectedCandidate.provinceCode || "—").toLocaleUpperCase("it")}
                           </div>
                         </div>
 
                         <div>
-                          <label style={labelStyle}>Regione</label>
-                          <div style={{ fontWeight: 900 }}>
+                          <label style={{...labelStyle,fontSize:10,fontWeight:600,letterSpacing:".045em",textTransform:"uppercase",color:"#64748b",marginBottom:5,display:"block"}}>Regione</label>
+                          <div style={{ fontWeight: 600 }}>
                             {(selectedCandidate.region || "—").toLocaleUpperCase("it")}
                           </div>
                         </div>
 
                         <div>
-                          <label style={labelStyle}>Settore energia</label>
-                          <div style={{ fontWeight: 900 }}>
+                          <label style={{...labelStyle,fontSize:10,fontWeight:600,letterSpacing:".045em",textTransform:"uppercase",color:"#64748b",marginBottom:5,display:"block"}}>Settore energia</label>
+                          <div style={{ fontWeight: 600 }}>
                             {selectedCandidate.sectorEnergy
                               ? `SI${selectedCandidate.companyName ? ` · ${selectedCandidate.companyName}` : ""}`
                               : `NO${selectedCandidate.sectorOther ? ` · ${selectedCandidate.sectorOther}` : ""}`}
@@ -10462,14 +10466,14 @@ export default function Recruiting({
                         </div>
 
                         <div>
-                          <label style={labelStyle}>Numero di telefono</label>
+                          <label style={{...labelStyle,fontSize:10,fontWeight:600,letterSpacing:".045em",textTransform:"uppercase",color:"#64748b",marginBottom:5,display:"block"}}>Numero di telefono</label>
                           {selectedCandidate.phone ? (
                             <a
                               href={phoneHref(selectedCandidate.phone)}
                               style={{
-                                color: "#111827",
+                                color: "#1d4ed8",
                                 textDecoration: "underline",
-                                fontWeight: 900,
+                                fontWeight: 600,
                               }}
                             >
                               {selectedCandidate.phone}
@@ -10479,8 +10483,8 @@ export default function Recruiting({
                           )}
                         </div>
 
-                        <div style={{ minWidth: 0 }}>
-                          <label style={labelStyle}>Email</label>
+                        <div style={{ minWidth: 0,gridColumn:"1 / -1" }}>
+                          <label style={{...labelStyle,fontSize:10,fontWeight:600,letterSpacing:".045em",textTransform:"uppercase",color:"#64748b",marginBottom:5,display:"block"}}>Email</label>
                           {selectedCandidate.email ? (
                             <div style={{ display: "flex", alignItems: "center", gap: 7, minWidth: 0 }}>
                               <a
@@ -10488,7 +10492,7 @@ export default function Recruiting({
                                 style={{
                                   color: "#1d4ed8",
                                   textDecoration: "underline",
-                                  fontWeight: 800,
+                                  fontWeight: 600,
                                   overflowWrap: "anywhere",
                                   wordBreak: "break-word",
                                   minWidth: 0,
@@ -10505,16 +10509,16 @@ export default function Recruiting({
 
                         {selectedCandidate.contactScope === "external" && (
                           <div>
-                            <label style={labelStyle}>Segnalatore</label>
-                            <div style={{ fontWeight: 900 }}>
+                            <label style={{...labelStyle,fontSize:10,fontWeight:600,letterSpacing:".045em",textTransform:"uppercase",color:"#64748b",marginBottom:5,display:"block"}}>Segnalatore</label>
+                            <div style={{ fontWeight: 600 }}>
                               {selectedCandidate.referrer || "—"}
                             </div>
                           </div>
                         )}
 
                         <div>
-                          <label style={labelStyle}>Chiamato da me</label>
-                          <div style={{ fontWeight: 900 }}>
+                          <label style={{...labelStyle,fontSize:10,fontWeight:600,letterSpacing:".045em",textTransform:"uppercase",color:"#64748b",marginBottom:5,display:"block"}}>Chiamato da me</label>
+                          <div style={{ fontWeight: 600 }}>
                             {calledByMeCandidateIds.has(selectedCandidate.id)
                               ? "SI"
                               : "NO"}
@@ -10522,20 +10526,20 @@ export default function Recruiting({
                         </div>
 
                         <div>
-                          <label style={labelStyle}>Stato</label>
+                          <label style={{...labelStyle,fontSize:10,fontWeight:600,letterSpacing:".045em",textTransform:"uppercase",color:"#64748b",marginBottom:5,display:"block"}}>Stato</label>
                           <div
                             style={{
                               display: "inline-block",
                               padding: "7px 10px",
                               borderRadius: 9,
-                              border: `2px solid ${getStatusDefinition(selectedCandidate.status).border}`,
+                              border: `1px solid ${getStatusDefinition(selectedCandidate.status).border}`,
                               background:
                                 getStatusDefinition(selectedCandidate.status)
                                   .background,
                               color:
                                 getStatusDefinition(selectedCandidate.status)
                                   .color,
-                              fontWeight: 900,
+                              fontWeight: 600,
                             }}
                           >
                             {getStatusDefinition(selectedCandidate.status).label}
@@ -10544,8 +10548,8 @@ export default function Recruiting({
 
                         {selectedCandidate.status === "INOLTRATO_A" && (
                           <div>
-                            <label style={labelStyle}>Inoltrato a</label>
-                            <div style={{ fontWeight: 900 }}>
+                            <label style={{...labelStyle,fontSize:10,fontWeight:600,letterSpacing:".045em",textTransform:"uppercase",color:"#64748b",marginBottom:5,display:"block"}}>Inoltrato a</label>
+                            <div style={{ fontWeight: 600 }}>
                               {selectedCandidate.forwardedTo || "—"}
                             </div>
                           </div>
