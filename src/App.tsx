@@ -3124,6 +3124,7 @@ function calcEnergia(
   const isBalanced = d.tipologiaOfferta === "BILANCIATO" &&
     isBalancedEnergyOffer(String(d.offerta || ""));
   const dedicatedEnergy = isDedicatedOffer(d.offerta) || isBalancedDedicatedOffer(d.offerta);
+  const dedicatedBands = isFixedDedicatedOffer(d.offerta) && d.dedicataPrezzoMode === "FASCE";
   const spreadEff = dedicatedEnergy ? n(d.dedicataSpread) : n(off.spread);
   const cmEff = dedicatedEnergy
     ? n(d.dedicataCapacityMarket)
@@ -3187,7 +3188,9 @@ function calcEnergia(
     : 0;
   const H22_base = isBalanced
     ? balancedVariableTotal + balancedFixedTotal
-    : bandRows.reduce((sum, item) => sum + item.qty * (item.variable + spreadEff), 0);
+    : dedicatedBands
+      ? bandRows.reduce((sum, item) => sum + item.qty * (item.band === "mono" ? 0 : n(d[item.band === "f1" ? "dedicataF1" : item.band === "f2" ? "dedicataF2" : "dedicataF3"])), 0)
+      : bandRows.reduce((sum, item) => sum + item.qty * (item.variable + spreadEff), 0);
   const balancedFixedReady = !isBalanced || balancedFixedPercent === 0 ||
     bandRows.every((item) => item.qty <= 0 || balancedFixedPrice(item.band) > 0);
 
@@ -3587,6 +3590,10 @@ function Energia({
     monoMese2: "",
     dispacciamentoCapacityMarket: "",
     dedicataSpread: "",
+    dedicataPrezzoMode: "MONO",
+    dedicataF1: "",
+    dedicataF2: "",
+    dedicataF3: "",
     dedicataCapacityMarket: "",
     dedicataQuotaFissa: "",
     bilanciataPrezzoFisso: "",
@@ -4049,7 +4056,7 @@ function Energia({
       if (selectedMonth === "FISSO AD HOC") {
         return {
           label: `Mese ${index} · FISSO AD HOC`,
-          value: `Prezzo fisso ${referencePriceFormat(r.spreadEff)} €/kWh`,
+          value: s.dedicataPrezzoMode === "FASCE" && isFixedDedicatedOffer(s.offerta) ? `F1 ${referencePriceFormat(n(s.dedicataF1))} · F2 ${referencePriceFormat(n(s.dedicataF2))} · F3 ${referencePriceFormat(n(s.dedicataF3))} €/kWh` : `Prezzo fisso ${referencePriceFormat(r.spreadEff)} €/kWh`,
         };
       }
 
@@ -4068,7 +4075,7 @@ function Energia({
     }
 
     return result.filter(Boolean) as Array<{ label: string; value: string }>;
-  }, [s.mese1, s.mese2, s.fatturazione, s.tipo, s.offerta, punPsvRows, r.spreadEff]);
+  }, [s.mese1, s.mese2, s.fatturazione, s.tipo, s.offerta, s.dedicataPrezzoMode, s.dedicataF1, s.dedicataF2, s.dedicataF3, punPsvRows, r.spreadEff]);
 
   const [dispCpAutoMode, setDispCpAutoMode] = useState(true);
 
@@ -4092,6 +4099,10 @@ function Energia({
     setS((prev) => {
       const newState = { ...prev, [k]: v };
 
+      if (k === "dedicataPrezzoMode" && v === "FASCE") {
+        newState.monoMese1 = "";
+        newState.monoMese2 = "";
+      }
       if (k === "tipo") {
         if (["RESIDENTE", "NON RESIDENTE", "RESIDENTE CANONE ESENTE"].includes(v)) {
           newState.iva = "10";
@@ -4784,7 +4795,16 @@ return (
               >
                 {isBalancedDedicatedOffer(s.offerta) &&
                   field("QUOTA PREZZO FISSO (senza perdite)", s.bilanciataPrezzoFisso, (v) => set("bilanciataPrezzoFisso", v), "number")}
-                {field(isFixedDedicatedOffer(s.offerta) ? "PREZZO FISSO AD HOC SENZA PERDITE" : "Spread (senza perdite)", s.dedicataSpread, (v) => set("dedicataSpread", v), "number")}
+                {isFixedDedicatedOffer(s.offerta) && (
+                  <div style={{gridColumn:"1 / -1", display:"flex", gap:20}}>
+                    {["MONO","FASCE"].map(mode => <label key={mode} style={{display:"flex",alignItems:"center",gap:6,fontWeight:700}}><input type="radio" name="sicura-prezzo-mode" checked={(s.dedicataPrezzoMode || "MONO") === mode} onChange={() => set("dedicataPrezzoMode",mode)} />{mode}</label>)}
+                  </div>
+                )}
+                {isFixedDedicatedOffer(s.offerta) && s.dedicataPrezzoMode === "FASCE" ? <>
+                  {field("PREZZO F1 SENZA PERDITE", s.dedicataF1 || "", v => set("dedicataF1",v), "number")}
+                  {field("PREZZO F2 SENZA PERDITE", s.dedicataF2 || "", v => set("dedicataF2",v), "number")}
+                  {field("PREZZO F3 SENZA PERDITE", s.dedicataF3 || "", v => set("dedicataF3",v), "number")}
+                </> : field(isFixedDedicatedOffer(s.offerta) ? "PREZZO FISSO AD HOC SENZA PERDITE" : "Spread (senza perdite)", s.dedicataSpread, (v) => set("dedicataSpread", v), "number")}
                 {field(
                   "Maggiorazione Capacity Market (senza perdite)",
                   s.dedicataCapacityMarket,
@@ -4903,7 +4923,7 @@ return (
     {field("F1 mese 1", s.f1Mese1, (v) => set("f1Mese1", v), "number")}
     {field("F2 mese 1", s.f2Mese1, (v) => set("f2Mese1", v), "number")}
     {field("F3 mese 1", s.f3Mese1, (v) => set("f3Mese1", v), "number")}
-    {field("Mono mese 1", s.monoMese1, (v) => set("monoMese1", v), "number")}
+    {!(isFixedDedicatedOffer(s.offerta) && s.dedicataPrezzoMode === "FASCE") && field("Mono mese 1", s.monoMese1, (v) => set("monoMese1", v), "number")}
   </div>
 
   {energyMonths(s.fatturazione) >= 2 && (
@@ -4948,7 +4968,7 @@ return (
     {field("F1 mese 2", s.f1Mese2, (v) => set("f1Mese2", v), "number")}
     {field("F2 mese 2", s.f2Mese2, (v) => set("f2Mese2", v), "number")}
     {field("F3 mese 2", s.f3Mese2, (v) => set("f3Mese2", v), "number")}
-    {field("Mono mese 2", s.monoMese2, (v) => set("monoMese2", v), "number")}
+    {!(isFixedDedicatedOffer(s.offerta) && s.dedicataPrezzoMode === "FASCE") && field("Mono mese 2", s.monoMese2, (v) => set("monoMese2", v), "number")}
   </div>
   )}
 </div>
@@ -5543,7 +5563,7 @@ Base suggerito
 
           {previewBox(
             <>
-              {row(isFixedDedicatedOffer(s.offerta) ? "Prezzo fisso ad hoc usato" : "Spread usato", numFormat(r.spreadEff, 3))}
+              {isFixedDedicatedOffer(s.offerta) && s.dedicataPrezzoMode === "FASCE" ? <>{row("Prezzo F1", numFormat(n(s.dedicataF1), 6))}{row("Prezzo F2", numFormat(n(s.dedicataF2), 6))}{row("Prezzo F3", numFormat(n(s.dedicataF3), 6))}</> : row(isFixedDedicatedOffer(s.offerta) ? "Prezzo fisso ad hoc usato" : "Spread usato", numFormat(r.spreadEff, 3))}
               {row(r.isBalanced ? `Magg. CP.Mrk variabile (${r.balancedVariablePercent}%)` : "Maggiorazione CP.Mrk", numFormat(r.cmEff, 3))}
               {r.isBalanced && row(`Magg. CP.Mrk fisso (${r.balancedFixedPercent}%)`, numFormat(r.cmFixedEff, 3))}
               {r.isBalanced && row("Prezzo fisso di riferimento", isBalancedDedicatedOffer(s.offerta) ? numFormat(n(s.bilanciataPrezzoFisso), 6) : r.balancedFixedRowLabel)}
