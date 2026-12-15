@@ -161,6 +161,7 @@ type Candidate = {
   isFavorite: boolean;
   isHighlighted?: boolean;
   missedCall?: boolean;
+  callbackRequestedAt?: string | null;
   contactMood?: "none" | "happy" | "sad";
 };
 
@@ -991,6 +992,7 @@ function candidateFromRow(row: any): Candidate {
     isFavorite: Boolean(row.is_favorite),
     isHighlighted: Boolean(row.is_highlighted),
     missedCall: Boolean(row.missed_call),
+    callbackRequestedAt: row.callback_requested_at || null,
     contactMood: row.contact_mood==="happy"?"happy":row.contact_mood==="sad"?"sad":"none",
   };
 }
@@ -1414,6 +1416,26 @@ export default function Recruiting({
   useEffect(()=>{if(ctx) void refreshExportReports();},[ctx]);
   const [candidates, setCandidates] = useState<Candidate[]>([]);
   const [allCandidates, setAllCandidates] = useState<Candidate[]>([]);
+  const [callbackOpen, setCallbackOpen] = useState(false);
+  const [callbackBusy, setCallbackBusy] = useState(false);
+  const [callbackError, setCallbackError] = useState("");
+  const callbackList = allCandidates.filter(c => c.callbackRequestedAt).sort((a,b) => Date.parse(b.callbackRequestedAt!) - Date.parse(a.callbackRequestedAt!));
+  const changeCallback = async (candidate: Candidate, remove = false) => {
+    if (!ctx || callbackBusy || (!remove && candidate.callbackRequestedAt)) return;
+    setCallbackBusy(true); setCallbackError("");
+    try {
+      const timestamp = remove ? null : new Date().toISOString();
+      let query = ctx.client.from("recruiting_candidates").update({callback_requested_at:timestamp}).eq("id",candidate.id).eq("owner_key",ctx.ownerKey);
+      if (!remove) query = query.is("callback_requested_at",null);
+      const {error} = await query;
+      if (error) throw error;
+      const {data,error:readError} = await ctx.client.from("recruiting_candidates").select("callback_requested_at").eq("id",candidate.id).eq("owner_key",ctx.ownerKey).single();
+      if (readError || !data) throw readError || new Error("Contatto non trovato");
+      const update = (items: Candidate[]) => items.map(c => c.id === candidate.id ? {...c,callbackRequestedAt:data.callback_requested_at || null} : c);
+      setCandidates(update); setAllCandidates(update);
+    } catch (error:any) { const msg = "Errore lista da richiamare: " + (error?.message || error); setCallbackError(msg); setMessage(msg); }
+    finally { setCallbackBusy(false); }
+  };
   const [performaCvs, setPerformaCvs] = useState<PerformaCvRecord[]>([]);
   const [cvPopup, setCvPopup] = useState<{ sourceId: string; name: string; url: string } | null>(null);
   const [cvLoading, setCvLoading] = useState(false);
@@ -2251,7 +2273,7 @@ export default function Recruiting({
     ] = await Promise.all([
       active.client
         .from("recruiting_candidates")
-        .select("id,contact_scope,full_name,operational_zone,sector_energy,sector_other,phone,email,company_name,referrer,created_at,updated_at,contact_status,forwarded_to,province_code,region,latitude,longitude,waiting_room_new,is_favorite,is_highlighted,missed_call,contact_mood,cv_summary")
+        .select("id,contact_scope,full_name,operational_zone,sector_energy,sector_other,phone,email,company_name,referrer,created_at,updated_at,contact_status,forwarded_to,province_code,region,latitude,longitude,waiting_room_new,is_favorite,is_highlighted,missed_call,contact_mood,cv_summary,callback_requested_at")
         .order("full_name", { ascending: true }),
       active.client
         .from("recruiting_notes")
@@ -8042,6 +8064,7 @@ export default function Recruiting({
               Gestione contatti, note, richiami, appuntamenti e copertura territoriale.
             </div>
           </div>
+          <button type="button" onClick={() => {setCallbackOpen(true); void loadAll(ctx || undefined).catch(e=>setCallbackError(String(e?.message || e)));}} style={{...buttonStyle,background:"#ea580c",color:"white"}}>☎ DA RICHIAMARE ({callbackList.length})</button>
           <button
             type="button"
             onClick={() => void loadAll(ctx || undefined)}
@@ -10239,6 +10262,7 @@ export default function Recruiting({
                       {(["happy","sad","missed"] as const).map(kind=>{const active=kind==="missed"?!!selectedCandidate.missedCall:selectedCandidate.contactMood===kind;const color=kind==="happy"?"#15803d":"#b91c1c";const label=kind==="happy"?"Faccina felice":kind==="sad"?"Faccina triste":"Chiamata senza risposta";return <button key={kind} type="button" aria-label={label} title={label} aria-pressed={active} disabled={kind==="missed"?missedCallSaving:moodSaving} onClick={()=>{if(kind==="missed")void toggleMissedCall(selectedCandidate);else void saveContactMood(selectedCandidate,active?"none":kind);}} style={{width:58,height:58,display:"grid",placeItems:"center",padding:0,borderRadius:14,border:active?"2px solid "+color:"1px solid #e2e8f0",background:active?(kind==="happy"?"#16a34a":kind==="sad"?"#dc2626":"#ffffff"):"#f8fafc",color:active&&kind!=="missed"?"#ffffff":color,transform:active?"scale(1.16)":"scale(1)",opacity:active?1:.65,boxShadow:active?"0 3px 10px "+color+"33":"none",transition:"transform .15s,background .15s,opacity .15s",cursor:"pointer"}}><svg width={active?39:32} height={active?39:32} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{kind==="missed"?<><path d="M3 7c5-5 13-5 18 0l-3 4-4-2V6h-4v3l-4 2z"/><path d="m9 14 6 6m0-6-6 6"/></>:<><circle cx="12" cy="12" r="9.5"/><circle cx="8.5" cy="9" r=".8" fill="currentColor"/><circle cx="15.5" cy="9" r=".8" fill="currentColor"/><path d={kind==="happy"?"M7.5 13.5 Q12 20 16.5 13.5":"M7.5 17 Q12 10.5 16.5 17"}/></>}</svg></button>;})}
                       </div>
                       <div style={{display:"flex",justifyContent:"center",alignItems:"center",flexWrap:"wrap",gap:8,flexBasis:"100%",padding:"0 0 8px"}}>
+                      <button type="button" aria-label="Aggiungi alla lista da richiamare" title={selectedCandidate.callbackRequestedAt?"Già nella lista da richiamare":"Aggiungi alla lista da richiamare"} aria-pressed={!!selectedCandidate.callbackRequestedAt} disabled={callbackBusy || !!selectedCandidate.callbackRequestedAt} onClick={()=>void changeCallback(selectedCandidate)} style={{...buttonStyle,minHeight:40,background:selectedCandidate.callbackRequestedAt?"#ea580c":"#f8fafc",color:selectedCandidate.callbackRequestedAt?"white":"#334155",border:"1px solid #cbd5e1"}}><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><rect x="2" y="4" width="20" height="18" rx="3"/><path d="M7 2v4m10-4v4M2 9h20M6 13q6-5 12 0l-2 3-3-1v-2h-2v2l-3 1z"/></svg></button>
                       {findCvForContact(selectedCandidate) && (
                         <button type="button" disabled={cvLoading}
                           title="Visualizza curriculum allegato"
@@ -14268,6 +14292,21 @@ export default function Recruiting({
         </div>
       )}
 
+      {callbackOpen && (
+        <div className="recruiting-modal-backdrop" onClick={()=>setCallbackOpen(false)} style={{zIndex:10000}}>
+          <div role="dialog" aria-modal="true" aria-label="Da richiamare" onClick={e=>e.stopPropagation()} style={{background:"white",color:"#0f172a",borderRadius:14,padding:16,width:"min(680px, 94vw)",maxHeight:"85vh",overflowY:"auto",boxSizing:"border-box"}}>
+            <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8}}><h3>DA RICHIAMARE ({callbackList.length})</h3><button type="button" style={buttonStyle} onClick={()=>setCallbackOpen(false)}>Chiudi</button></div>
+            {callbackError && <p role="alert" style={{color:"#b91c1c"}}>{callbackError}</p>}
+            {!callbackList.length && <p>Nessun nominativo da richiamare.</p>}
+            {callbackList.map(c=><div key={c.id} style={{display:"flex",alignItems:"center",flexWrap:"wrap",gap:8,borderBottom:"1px solid #e2e8f0",padding:"12px 0"}}>
+              <div style={{flex:"1 1 180px",minWidth:0,overflowWrap:"anywhere"}}><strong>{c.fullName}</strong><div style={{fontSize:12,color:"#64748b"}}>{new Date(c.callbackRequestedAt!).toLocaleString("it-IT")}</div></div>
+              <button type="button" title="Apri scheda" aria-label={"Apri scheda "+c.fullName} style={buttonStyle} onClick={()=>{setCallbackOpen(false);setSection("all_contacts");openCandidateFullDetails(c.id);}}>📄</button>
+              {phoneHref(c.phone) && <a aria-label={"Chiama "+c.fullName} title={c.phone} href={phoneHref(c.phone)} style={{...buttonStyle,textDecoration:"none",background:"#dcfce7",color:"#166534"}}>☎</a>}
+              <button type="button" title="Rimuovi dalla lista" aria-label={"Rimuovi "+c.fullName} disabled={callbackBusy} style={{...buttonStyle,background:"#fee2e2",color:"#991b1b"}} onClick={()=>void changeCallback(c,true)}>🗑</button>
+            </div>)}
+          </div>
+        </div>
+      )}
       {crmPhoneChoices.length > 0 && (
         <div
           className="recruiting-modal-backdrop"
