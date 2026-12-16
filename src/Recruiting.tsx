@@ -3165,8 +3165,18 @@ export default function Recruiting({
     ...activeAgents.map(a=>a.firstName+" "+a.lastName)
   ].map(n=>n.trim().replace(/\s+/g," ").toLocaleUpperCase("it")).filter(Boolean)))
     .sort((a,b)=>a.localeCompare(b,"it")), [recipientBook,allCandidates,activeAgents]);
+  const recipientKey = (name:string) => name.trim().replace(/\s+/g," ").toLocaleUpperCase("it") || "SENZA DESTINATARIO";
   const forwardedContacts = (contactsOnly ? candidates : allCandidates)
     .filter(c=>c.status==="INOLTRATO_A").sort((a,b)=>a.fullName.localeCompare(b.fullName,"it"));
+  const recipientCounts = new Map<string,number>();
+  for (const contact of forwardedContacts) {
+    const key = recipientKey(contact.forwardedTo);
+    recipientCounts.set(key,(recipientCounts.get(key) || 0)+1);
+  }
+  const recipientGroups = Array.from(recipientCounts).sort(([a],[b])=>a.localeCompare(b,"it"));
+  const activeRecipient = statusFilter==="INOLTRATO_A" && forwardedToFilter ? recipientKey(forwardedToFilter) : "";
+  const contactListHeading = useRef<HTMLDivElement>(null);
+  const contactListScroll = useRef<HTMLDivElement>(null);
   const chosenRecipient = recipientChoice==="__NEW__"
     ? recipientInput.trim().replace(/\s+/g," ").toLocaleUpperCase("it") : recipientChoice;
 
@@ -3335,7 +3345,7 @@ export default function Recruiting({
     const sectorOtherNeedle = normalizeFilterValue(sectorOtherFilter);
     const companyNeedle = normalizeFilterValue(companyFilter);
     const referrerNeedle = normalizeFilterValue(referrerFilter);
-    const forwardedNeedle = normalizeFilterValue(forwardedToFilter);
+    const forwardedNeedle = activeRecipient;
 
     const candidateGeneralChronologyKey = (candidate: Candidate) => {
       const lastNote =
@@ -3515,7 +3525,7 @@ export default function Recruiting({
       if (
         statusFilter === "INOLTRATO_A" &&
         forwardedNeedle &&
-        normalizeFilterValue(candidate.forwardedTo) !== forwardedNeedle
+        recipientKey(candidate.forwardedTo) !== forwardedNeedle
       ) {
         return false;
       }
@@ -3784,6 +3794,19 @@ export default function Recruiting({
     setHighlightFilter("");
     setBadgeFilters([]);
     setCalledByMeFilter("");
+  };
+  const showRecipientContacts = (name:string) => {
+    resetContactFilters();
+    if (!contactsOnly && forwardedContacts.some(c=>recipientKey(c.forwardedTo)===name && c.contactScope!==contactScope)) {
+      setSection("all_contacts");
+    }
+    setStatusFilter("INOLTRATO_A");
+    setForwardedToFilter(name);
+    setForwardListOpen(false);
+    window.requestAnimationFrame(()=>{
+      if(contactListScroll.current) contactListScroll.current.scrollTop=0;
+      contactListHeading.current?.scrollIntoView({block:"start"});
+    });
   };
 
   const resetCalendarFilters = () => {
@@ -9204,9 +9227,9 @@ export default function Recruiting({
               <button type="button" style={{...buttonStyle,background:"#4338ca",color:"white",fontSize:12,padding:"8px 10px"}} onClick={()=>setForwardListOpen(true)}>INOLTRATI ({forwardedContacts.length})</button>
                   </div>
                   </div>
-                  <div style={{display:"flex",alignItems:"center",gap:7,flexWrap:"wrap"}}>
+                  <div ref={contactListHeading} style={{scrollMarginTop:80,display:"flex",alignItems:"center",gap:7,flexWrap:"wrap"}}>
                     <h3 style={{ marginTop: 0, marginBottom: 0, fontSize: "clamp(15px, 4vw, 21px)", whiteSpace: "nowrap" }}>
-                      Lista nominativi
+                {activeRecipient ? "Inoltrati a "+activeRecipient : "Lista nominativi"}
                     </h3>
                     <span
                       style={{
@@ -9215,8 +9238,12 @@ export default function Recruiting({
                         fontWeight: 950,
                       }}
                     >
-                      {`${excludedStatusFilters.length ? candidates.filter(candidate => excludedStatusFilters.includes(candidate.status)).length : filteredCandidates.length} SU ${(section==="all_contacts" && !contactsOnly ? allCandidates : candidates).filter(c=>statusFilter==="INOLTRATO_A" ? c.status==="INOLTRATO_A" : c.status!=="INOLTRATO_A").length}`}
+                {activeRecipient ? `${filteredCandidates.length} SU ${recipientCounts.get(activeRecipient) || 0}` : `${excludedStatusFilters.length ? candidates.filter(candidate => excludedStatusFilters.includes(candidate.status)).length : filteredCandidates.length} SU ${(section==="all_contacts" && !contactsOnly ? allCandidates : candidates).filter(c=>statusFilter==="INOLTRATO_A" ? c.status==="INOLTRATO_A" : c.status!=="INOLTRATO_A").length}`}
                     </span>
+              {activeRecipient && <>
+                <button type="button" style={buttonStyle} onClick={()=>setForwardListOpen(true)}>DESTINATARI</button>
+                <button type="button" style={buttonStyle} onClick={resetContactFilters}>TORNA ALLA LISTA</button>
+              </>}
                   </div>
                 </div>
 
@@ -9387,7 +9414,7 @@ export default function Recruiting({
                   </div>
                 </div>
               </div>
-              <div className="recruiting-contact-list-scroll">
+              <div ref={contactListScroll} className="recruiting-contact-list-scroll">
                 {filteredCandidates.map((candidate) => {
                   const active = candidate.id === selectedCandidateId;
                   const statusStyle =
@@ -9786,7 +9813,7 @@ export default function Recruiting({
               className="recruiting-contact-detail"
               style={{ display: "flex", flexDirection: "column", gap: 14 }}
             >
-              {!selectedCandidate ? (
+              {!selectedCandidate || (activeRecipient && (selectedCandidate.status!=="INOLTRATO_A" || recipientKey(selectedCandidate.forwardedTo)!==activeRecipient)) ? (
                 <div style={cardStyle}>Seleziona un contatto per aprire la scheda.</div>
               ) : (
                 <>
@@ -13865,16 +13892,14 @@ export default function Recruiting({
               <button type="button" style={buttonStyle} onClick={()=>setForwardListOpen(false)}>Chiudi</button>
             </div>
             {!forwardedContacts.length && <p>Nessun contatto inoltrato.</p>}
-            {forwardedContacts.map(c=><div key={c.id} style={{display:"flex",flexWrap:"wrap",alignItems:"center",gap:10,borderTop:"1px solid #e2e8f0",padding:"12px 0"}}>
+            {recipientGroups.map(([name,count])=><div key={name} style={{display:"flex",flexWrap:"wrap",alignItems:"center",gap:10,borderTop:"1px solid #e2e8f0",padding:"12px 0"}}>
               <div style={{flex:"1 1 200px",overflowWrap:"anywhere",minWidth:0}}>
-                <strong>{c.fullName}</strong>
-                <div style={{color:"#4338ca"}}>Inoltrato a {c.forwardedTo || "—"}</div>
+                <strong>{name}</strong>
+                <div style={{color:"#4338ca",marginTop:4}}>{count} {count===1 ? "contatto inoltrato" : "contatti inoltrati"}</div>
               </div>
-              <button type="button" style={buttonStyle} onClick={()=>{
-                setForwardListOpen(false);
-                if(c.contactScope!==contactScope && section!=="all_contacts") openFullContactDetails(c.id);
-                else openCandidateFullDetails(c.id);
-              }}>Apri scheda</button>
+              <button type="button" aria-label={"Apri contatti inoltrati a "+name}
+                style={{...buttonStyle,background:"#4338ca",color:"white",minHeight:42,padding:"9px 18px"}}
+                onClick={()=>showRecipientContacts(name)}>APRI</button>
             </div>)}
           </div>
         </div>
