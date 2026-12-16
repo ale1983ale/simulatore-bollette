@@ -2030,14 +2030,22 @@ export default function Recruiting({
   const [googleImportNewCandidateMessage, setGoogleImportNewCandidateMessage] =
     useState("");
 
-  const [forwardedNewCandidateId, setForwardedNewCandidateId] = useState<string | null>(null);
-  const [forwardedNewName, setForwardedNewName] = useState("");
-  const [forwardedManagerCandidateId, setForwardedManagerCandidateId] =
-    useState<string | null>(null);
-  const [forwardedEditingOriginalName, setForwardedEditingOriginalName] =
-    useState("");
-  const [forwardedEditingName, setForwardedEditingName] =
-    useState("");
+  const [recipientBook,setRecipientBook] = useState<string[]>([]);
+  const [forwardListOpen,setForwardListOpen] = useState(false);
+  const [recipientPrompt,setRecipientPrompt] = useState<{
+    candidate: Candidate; resolve: (name:string|null)=>void
+  } | null>(null);
+  const [recipientChoice,setRecipientChoice] = useState("");
+  const [recipientInput,setRecipientInput] = useState("");
+  const askRecipient = (candidate:Candidate) => new Promise<string|null>(resolve=>{
+    setRecipientChoice(candidate.forwardedTo.trim().toLocaleUpperCase("it"));
+    setRecipientInput("");
+    setRecipientPrompt({candidate,resolve});
+  });
+  const finishRecipient = (value:string|null) => {
+    setRecipientPrompt(null);
+    recipientPrompt?.resolve(value);
+  };
 
   const [eventModalId, setEventModalId] = useState<string | null>(null);
   const [eventModalMode, setEventModalMode] = useState<"view" | "edit">("view");
@@ -2270,6 +2278,7 @@ export default function Recruiting({
       macroRegionsResult,
       activeAgentsResult,
       statusesResult,
+        recipientsResult,
     ] = await Promise.all([
       active.client
         .from("recruiting_candidates")
@@ -2321,6 +2330,7 @@ export default function Recruiting({
         .select("code,label,color_key,sort_order")
         .order("sort_order", { ascending: true })
         .order("label", { ascending: true }),
+        active.client.from("recruiting_forward_recipients").select("name"),
     ]);
 
     for (const result of [
@@ -2335,6 +2345,7 @@ export default function Recruiting({
       macroRegionsResult,
       activeAgentsResult,
       statusesResult,
+        recipientsResult,
     ]) {
       if (result.error) throw result.error;
     }
@@ -2363,6 +2374,7 @@ export default function Recruiting({
     }
     seenHrAlertIdsRef.current = new Set(nextAlerts.map(note=>note.id));
     setExistingHrNoteAlerts(nextAlerts);
+      setRecipientBook((recipientsResult.data || []).map((r:any)=>String(r.name)));
     const nextAllCandidates = (candidatesResult.data || []).map(candidateFromRow);
     setCvSummaryPresence(Object.fromEntries((candidatesResult.data||[]).map(row=>[row.id,!!String(row.cv_summary||"").trim()])));
     const nextCandidates = nextAllCandidates.filter(
@@ -3147,17 +3159,16 @@ export default function Recruiting({
     [candidates]
   );
 
-  const existingForwardedRecipients = useMemo(
-    () =>
-      Array.from(
-        new Set(
-          candidates
-            .map((candidate) => candidate.forwardedTo.trim())
-            .filter(Boolean)
-        )
-      ).sort((a, b) => a.localeCompare(b, "it")),
-    [candidates]
-  );
+  const existingForwardedRecipients = useMemo(()=>Array.from(new Set([
+    ...recipientBook,
+    ...allCandidates.map(c=>c.forwardedTo),
+    ...activeAgents.map(a=>a.firstName+" "+a.lastName)
+  ].map(n=>n.trim().replace(/\s+/g," ").toLocaleUpperCase("it")).filter(Boolean)))
+    .sort((a,b)=>a.localeCompare(b,"it")), [recipientBook,allCandidates,activeAgents]);
+  const forwardedContacts = (contactsOnly ? candidates : allCandidates)
+    .filter(c=>c.status==="INOLTRATO_A").sort((a,b)=>a.fullName.localeCompare(b.fullName,"it"));
+  const chosenRecipient = recipientChoice==="__NEW__"
+    ? recipientInput.trim().replace(/\s+/g," ").toLocaleUpperCase("it") : recipientChoice;
 
   const alphabeticalCandidates = useMemo(
     () =>
@@ -3427,6 +3438,7 @@ export default function Recruiting({
     };
 
     return (section === "all_contacts" && !contactsOnly ? allCandidates : candidates).filter((candidate) => {
+      if(candidate.status==="INOLTRATO_A" && statusFilter!=="INOLTRATO_A") return false;
       if (everywhereWords.length) {
         const searchable = normalizeFilterValue([
           candidate.fullName, candidate.operationalZone, candidate.sectorOther,
@@ -3796,7 +3808,7 @@ export default function Recruiting({
     () => {
       const internalCandidateIds = new Set(
         allCandidates
-          .filter((candidate) => candidate.contactScope === "internal")
+          .filter(candidate=>candidate.contactScope==="internal" || candidate.status==="INOLTRATO_A" || !!candidate.forwardedTo)
           .map((candidate) => candidate.id)
       );
 
@@ -3848,7 +3860,7 @@ export default function Recruiting({
   const hrOutgoingPendingCount =
     hrSyncNotes.length + visibleHrStatusSyncItems.length;
   const hrSyncPendingCount =
-    hrIncomingCandidates.length + hrOutgoingPendingCount;
+    hrIncomingCandidates.length + visibleExistingHrAlerts.length + hrOutgoingPendingCount;
 
   // Pulisce anche i duplicati storici già presenti nel database:
   // se esiste una nota HR in attesa per il nominativo, l'eventuale
@@ -4252,64 +4264,29 @@ export default function Recruiting({
 
   const updateCandidateStatus = async (
     candidate: Candidate,
-    status: CandidateStatus
+    status: CandidateStatus,
+    recipient?: string | null
   ) => {
     if (!ctx) return false;
-    if (candidate.status === status) return true;
-
-    const previousStatus = candidate.status;
-    const previousWaitingRoomNew = candidate.waitingRoomNew;
-
-    setCandidates((current) =>
-      current.map((item) =>
-        item.id === candidate.id
-          ? { ...item, status, waitingRoomNew: false }
-          : item
-      )
-    );
-    setAllCandidates((current) =>
-      current.map((item) =>
-        item.id === candidate.id
-          ? { ...item, status, waitingRoomNew: false }
-          : item
-      )
-    );
-
+    const forwarding = status==="INOLTRATO_A";
+    if (forwarding && !recipient) return false;
+    if (candidate.status===status && (!forwarding || candidate.forwardedTo===recipient)) return true;
     try {
-      const { error } = await ctx.client
-        .from("recruiting_candidates")
-        .update({
-          contact_status: status,
-          waiting_room_new: false,
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", candidate.id);
-
-      if (error) throw error;
+      const {error}=await ctx.client.from("recruiting_candidates")
+        .update({contact_status:status,waiting_room_new:false,
+          ...(forwarding ? {forwarded_to:recipient} : {}),
+          updated_at:new Date().toISOString()})
+        .eq("owner_key",ctx.ownerKey).eq("id",candidate.id).select("id").single();
+      if(error) throw error;
+      const applyStatus=(rows:Candidate[])=>rows.map(item=>item.id===candidate.id
+        ? {...item,status,waitingRoomNew:false,forwardedTo:forwarding ? recipient! : item.forwardedTo}
+        : item);
+      setCandidates(applyStatus);
+      setAllCandidates(applyStatus);
+      if(forwarding && recipient) setRecipientBook(old=>[...new Set([...old,recipient])]);
       return true;
-    } catch (error: any) {
-      setCandidates((current) =>
-        current.map((item) =>
-          item.id === candidate.id
-            ? {
-                ...item,
-                status: previousStatus,
-                waitingRoomNew: previousWaitingRoomNew,
-              }
-            : item
-        )
-      );
-      setAllCandidates((current) =>
-        current.map((item) =>
-          item.id === candidate.id
-            ? {
-                ...item,
-                status: previousStatus,
-                waitingRoomNew: previousWaitingRoomNew,
-              }
-            : item
-        )
-      );
+    } catch (error:any) {
+
       setMessage(
         "Errore nell'aggiornamento dello stato: " + (error?.message || error)
       );
@@ -4322,12 +4299,14 @@ export default function Recruiting({
     status: CandidateStatus
   ) => {
     if (!ctx) return false;
-    if (candidate.status === status) return true;
+    const recipient=status==="INOLTRATO_A" ? await askRecipient(candidate) : null;
+    if(status==="INOLTRATO_A" && !recipient) return false;
+    if(candidate.status===status) return updateCandidateStatus(candidate,status,recipient);
 
     if (candidate.contactScope === "external") {
       const updated = await updateCandidateStatus(
         candidate,
-        status
+        status, recipient
       );
 
       if (updated) {
@@ -4350,7 +4329,7 @@ export default function Recruiting({
     if (hasPendingHrNote) {
       const updated = await updateCandidateStatus(
         candidate,
-        status
+        status, recipient
       );
 
       if (!updated) return false;
@@ -4452,7 +4431,7 @@ export default function Recruiting({
 
     const updated = await updateCandidateStatus(
       candidate,
-      status
+      status, recipient
     );
 
     if (!updated) {
@@ -4503,8 +4482,11 @@ export default function Recruiting({
       sendToHr && selectedCandidate.contactScope !== "external";
     const previousStatus = selectedCandidate.status;
     const nextStatus = noteStatusDraft;
+    const recipient=nextStatus==="INOLTRATO_A" ? await askRecipient(selectedCandidate) : null;
+    if(nextStatus==="INOLTRATO_A" && !recipient) return;
 
     if (previousStatus === nextStatus) {
+      if(recipient) { await updateCandidateStatus(selectedCandidate,nextStatus,recipient); return; }
       if (shouldSyncHr) {
         setMessage(
           "Lo stato selezionato è già attivo: nessuno stato è stato aggiunto alla sincronizzazione HR."
@@ -4544,7 +4526,7 @@ export default function Recruiting({
 
     const updated = await updateCandidateStatus(
       selectedCandidate,
-      nextStatus
+      nextStatus, recipient
     );
 
     if (!updated) {
@@ -4572,196 +4554,6 @@ export default function Recruiting({
       setBusy(false);
     } else if (selectedCandidate.contactScope === "external") {
       setMessage("Stato salvato.");
-    }
-  };
-
-  const updateCandidateForwardedTo = async (
-    candidate: Candidate,
-    forwardedTo: string
-  ) => {
-    if (!ctx) return;
-
-    const nextValue = forwardedTo.trim();
-    const previousValue = candidate.forwardedTo;
-    const previousWaitingRoomNew = candidate.waitingRoomNew;
-
-    if (nextValue === previousValue) return;
-
-    setCandidates((current) =>
-      current.map((item) =>
-        item.id === candidate.id
-          ? {
-              ...item,
-              forwardedTo: nextValue,
-              waitingRoomNew: false,
-            }
-          : item
-      )
-    );
-    setAllCandidates((current) =>
-      current.map((item) =>
-        item.id === candidate.id
-          ? {
-              ...item,
-              forwardedTo: nextValue,
-              waitingRoomNew: false,
-            }
-          : item
-      )
-    );
-
-    try {
-      const { error } = await ctx.client
-        .from("recruiting_candidates")
-        .update({
-          forwarded_to: nextValue,
-          waiting_room_new: false,
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", candidate.id);
-
-      if (error) throw error;
-    } catch (error: any) {
-      setCandidates((current) =>
-        current.map((item) =>
-          item.id === candidate.id
-            ? {
-                ...item,
-                forwardedTo: previousValue,
-                waitingRoomNew: previousWaitingRoomNew,
-              }
-            : item
-        )
-      );
-      setAllCandidates((current) =>
-        current.map((item) =>
-          item.id === candidate.id
-            ? {
-                ...item,
-                forwardedTo: previousValue,
-                waitingRoomNew: previousWaitingRoomNew,
-              }
-            : item
-        )
-      );
-      setMessage(
-        "Errore nel salvataggio del destinatario: " +
-          (error?.message || error)
-      );
-    }
-  };
-
-  const beginNewForwardedRecipient = (candidateId: string) => {
-    setForwardedNewCandidateId(candidateId);
-    setForwardedNewName("");
-  };
-
-  const saveNewForwardedRecipient = async (candidate: Candidate) => {
-    const value = forwardedNewName.trim();
-    if (!value) {
-      setMessage("Scrivi il nome a cui hai inoltrato il contatto.");
-      return;
-    }
-
-    await updateCandidateForwardedTo(candidate, value);
-    setForwardedNewCandidateId(null);
-    setForwardedNewName("");
-  };
-
-  const openForwardedRecipientManager = (candidateId: string) => {
-    setForwardedNewCandidateId(null);
-    setForwardedNewName("");
-    setForwardedEditingOriginalName("");
-    setForwardedEditingName("");
-    setForwardedManagerCandidateId(candidateId);
-  };
-
-  const closeForwardedRecipientManager = () => {
-    setForwardedManagerCandidateId(null);
-    setForwardedEditingOriginalName("");
-    setForwardedEditingName("");
-  };
-
-  const renameForwardedRecipient = async () => {
-    if (!ctx) return;
-
-    const previousName = forwardedEditingOriginalName.trim();
-    const nextName = forwardedEditingName.trim();
-
-    if (!previousName || !nextName) {
-      setMessage("Scrivi il nuovo nome.");
-      return;
-    }
-
-    if (previousName === nextName) {
-      setForwardedEditingOriginalName("");
-      setForwardedEditingName("");
-      return;
-    }
-
-    setBusy(true);
-    try {
-      const { error } = await ctx.client
-        .from("recruiting_candidates")
-        .update({ forwarded_to: nextName })
-        .eq("owner_key", ctx.ownerKey)
-        .eq("contact_scope", contactScope)
-        .eq("forwarded_to", previousName);
-
-      if (error) throw error;
-
-      setForwardedEditingOriginalName("");
-      setForwardedEditingName("");
-      await loadAll(ctx);
-      setMessage(
-        `Suggerimento modificato: ${previousName} → ${nextName}.`
-      );
-    } catch (error: any) {
-      setMessage(
-        "Errore nella modifica del suggerimento: " +
-          (error?.message || error)
-      );
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const deleteForwardedRecipient = async (name: string) => {
-    if (!ctx) return;
-
-    if (
-      !await confirmAction(
-        `Eliminare "${name}" dai suggerimenti INOLTRATO A? Verrà rimosso anche dalle schede che lo utilizzano.`
-      )
-    ) {
-      return;
-    }
-
-    setBusy(true);
-    try {
-      const { error } = await ctx.client
-        .from("recruiting_candidates")
-        .update({ forwarded_to: "" })
-        .eq("owner_key", ctx.ownerKey)
-        .eq("contact_scope", contactScope)
-        .eq("forwarded_to", name);
-
-      if (error) throw error;
-
-      if (forwardedEditingOriginalName === name) {
-        setForwardedEditingOriginalName("");
-        setForwardedEditingName("");
-      }
-
-      await loadAll(ctx);
-      setMessage(`Suggerimento "${name}" eliminato.`);
-    } catch (error: any) {
-      setMessage(
-        "Errore nell'eliminazione del suggerimento: " +
-          (error?.message || error)
-      );
-    } finally {
-      setBusy(false);
     }
   };
 
@@ -5099,7 +4891,7 @@ export default function Recruiting({
   const addNote = async (sendToHr = false) => {
     if (!ctx || !selectedCandidate) return;
     const shouldSyncHr =
-      sendToHr && selectedCandidate.contactScope !== "external";
+      selectedCandidate.status==="INOLTRATO_A" || (sendToHr && selectedCandidate.contactScope !== "external");
     if (!noteText.trim()) {
       setMessage("Scrivi la nota prima di salvarla.");
       return;
@@ -5156,6 +4948,8 @@ export default function Recruiting({
       selectedCandidate.status || "DA_CHIAMARE";
     const nextStatus =
       noteStatusDraft || previousStatus;
+    const recipient=nextStatus==="INOLTRATO_A" ? await askRecipient(selectedCandidate) : null;
+    if(nextStatus==="INOLTRATO_A" && !recipient) return;
 
     lockCurrentCandidateListOrder();
     setBusy(true);
@@ -5203,7 +4997,7 @@ export default function Recruiting({
       // 3. Aggiorna anche lo stato effettivo della scheda.
       const statusUpdated = await updateCandidateStatus(
         selectedCandidate,
-        nextStatus
+        nextStatus, recipient
       );
 
       if (!statusUpdated) {
@@ -9341,7 +9135,7 @@ export default function Recruiting({
                       style={{background:"#15803d",color:"#fff",border:0,borderRadius:9,padding:"9px 14px",fontWeight:800,cursor:"pointer",whiteSpace:"nowrap"}}>
                       📊 EXPORT
                     </button>
-                  <div style={{display:"flex",alignItems:"center",gap:6,marginLeft:"auto",flexShrink:0,flexWrap:"wrap"}}>
+                  <div style={{display:"flex",alignItems:"center",gap:6,marginLeft:"auto",maxWidth:"100%",flexWrap:"wrap"}}>
                   <button
                     type="button"
                     title={
@@ -9407,6 +9201,7 @@ export default function Recruiting({
                     </div>
                   </details>
                   <select aria-label="Filtro settore energia" value={sectorFilter} onChange={e=>{const value=e.target.value as ""|"SI"|"NO";setSectorFilter(value);if(value!=="NO")setSectorOtherFilter("");if(value!=="SI")setCompanyFilter("");}} style={{border:"1px solid #cbd5e1",borderRadius:8,padding:"7px 4px",fontSize:11,fontWeight:800,background:sectorFilter?"#dbeafe":"#fff",color:"#1e3a8a",maxWidth:120}}><option value="">ENERGIA: TUTTI</option><option value="SI">ENERGIA: SÌ</option><option value="NO">ENERGIA: NO</option></select>
+              <button type="button" style={{...buttonStyle,background:"#4338ca",color:"white",fontSize:12,padding:"8px 10px"}} onClick={()=>setForwardListOpen(true)}>INOLTRATI ({forwardedContacts.length})</button>
                   </div>
                   </div>
                   <div style={{display:"flex",alignItems:"center",gap:7,flexWrap:"wrap"}}>
@@ -9420,7 +9215,7 @@ export default function Recruiting({
                         fontWeight: 950,
                       }}
                     >
-                      {`${excludedStatusFilters.length ? candidates.filter(candidate => excludedStatusFilters.includes(candidate.status)).length : filteredCandidates.length} SU ${candidates.length}`}
+                      {`${excludedStatusFilters.length ? candidates.filter(candidate => excludedStatusFilters.includes(candidate.status)).length : filteredCandidates.length} SU ${(section==="all_contacts" && !contactsOnly ? allCandidates : candidates).filter(c=>statusFilter==="INOLTRATO_A" ? c.status==="INOLTRATO_A" : c.status!=="INOLTRATO_A").length}`}
                     </span>
                   </div>
                 </div>
@@ -9942,268 +9737,8 @@ export default function Recruiting({
                           </div>
                         </details>
 
-                        {candidate.status === "INOLTRATO_A" && (
-                          <div
-                            style={{
-                              width: "100%",
-                              marginTop: 8,
-                              padding: 8,
-                              boxSizing: "border-box",
-                              borderRadius: 9,
-                              background: "#eef2ff",
-                              border: "1px solid #c7d2fe",
-                            }}
-                          >
-                            <label
-                              style={{
-                                display: "block",
-                                marginBottom: 5,
-                                color: "#4338ca",
-                                fontSize: 10,
-                                fontWeight: 900,
-                              }}
-                            >
-                              INOLTRATO A
-                            </label>
-                            <select
-                              value={
-                                forwardedNewCandidateId === candidate.id
-                                  ? "__NEW__"
-                                  : forwardedManagerCandidateId === candidate.id
-                                  ? "__MANAGE__"
-                                  : candidate.forwardedTo
-                              }
-                              onChange={(event) => {
-                                event.stopPropagation();
-                                const value = event.target.value;
+                      {candidate.status==="INOLTRATO_A" && <strong>Inoltrato a {candidate.forwardedTo}</strong>}
 
-                                if (value === "__NEW__") {
-                                  closeForwardedRecipientManager();
-                                  beginNewForwardedRecipient(candidate.id);
-                                  return;
-                                }
-
-                                if (value === "__MANAGE__") {
-                                  openForwardedRecipientManager(candidate.id);
-                                  return;
-                                }
-
-                                closeForwardedRecipientManager();
-                                setForwardedNewCandidateId(null);
-                                setForwardedNewName("");
-                                void updateCandidateForwardedTo(
-                                  candidate,
-                                  value
-                                );
-                              }}
-                              style={{
-                                ...inputStyle,
-                                padding: "7px 8px",
-                                fontSize: 12,
-                              }}
-                            >
-                              <option value="">Seleziona...</option>
-                              {existingForwardedRecipients.map((name) => (
-                                <option key={name} value={name}>
-                                  {name}
-                                </option>
-                              ))}
-                              <option value="__NEW__">
-                                + Aggiungi nuovo nome
-                              </option>
-                              <option value="__MANAGE__">
-                                ✏ Modifica / elimina suggerimenti
-                              </option>
-                            </select>
-
-                            {forwardedNewCandidateId === candidate.id && (
-                              <div
-                                style={{
-                                  display: "grid",
-                                  gap: 6,
-                                  marginTop: 7,
-                                }}
-                              >
-                                <input
-                                  value={forwardedNewName}
-                                  onChange={(event) =>
-                                    setForwardedNewName(
-                                      event.target.value
-                                    )
-                                  }
-                                  placeholder="Scrivi il nuovo nome"
-                                  style={{
-                                    ...inputStyle,
-                                    padding: "7px 8px",
-                                    fontSize: 12,
-                                  }}
-                                />
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    void saveNewForwardedRecipient(
-                                      candidate
-                                    )
-                                  }
-                                  style={{
-                                    ...buttonStyle,
-                                    padding: "7px 9px",
-                                    background: "#4f46e5",
-                                    color: "white",
-                                    fontSize: 11,
-                                  }}
-                                >
-                                  Salva nome
-                                </button>
-                              </div>
-                            )}
-
-                            {forwardedManagerCandidateId === candidate.id && (
-                              <div
-                                style={{
-                                  display: "grid",
-                                  gap: 7,
-                                  marginTop: 7,
-                                  padding: 7,
-                                  borderRadius: 8,
-                                  background: "white",
-                                  border: "1px solid #c7d2fe",
-                                }}
-                              >
-                                <div
-                                  style={{
-                                    display: "flex",
-                                    justifyContent: "space-between",
-                                    alignItems: "center",
-                                    gap: 6,
-                                  }}
-                                >
-                                  <strong style={{ fontSize: 11 }}>
-                                    GESTISCI SUGGERIMENTI
-                                  </strong>
-                                  <button
-                                    type="button"
-                                    onClick={closeForwardedRecipientManager}
-                                    style={{
-                                      ...buttonStyle,
-                                      padding: "4px 7px",
-                                      background: "#e2e8f0",
-                                      fontSize: 10,
-                                    }}
-                                  >
-                                    CHIUDI
-                                  </button>
-                                </div>
-
-                                {existingForwardedRecipients.map((name) => (
-                                  <div
-                                    key={name}
-                                    style={{
-                                      display: "grid",
-                                      gridTemplateColumns: "minmax(0,1fr) auto auto",
-                                      gap: 5,
-                                      alignItems: "center",
-                                    }}
-                                  >
-                                    {forwardedEditingOriginalName === name ? (
-                                      <input
-                                        value={forwardedEditingName}
-                                        onChange={(event) =>
-                                          setForwardedEditingName(
-                                            event.target.value
-                                          )
-                                        }
-                                        style={{
-                                          ...inputStyle,
-                                          padding: "6px 7px",
-                                          fontSize: 11,
-                                        }}
-                                      />
-                                    ) : (
-                                      <div
-                                        style={{
-                                          minWidth: 0,
-                                          overflow: "hidden",
-                                          textOverflow: "ellipsis",
-                                          fontSize: 11,
-                                          fontWeight: 800,
-                                        }}
-                                      >
-                                        {name}
-                                      </div>
-                                    )}
-
-                                    {forwardedEditingOriginalName === name ? (
-                                      <button
-                                        type="button"
-                                        disabled={busy}
-                                        onClick={() =>
-                                          void renameForwardedRecipient()
-                                        }
-                                        style={{
-                                          ...buttonStyle,
-                                          padding: "5px 7px",
-                                          background: "#16a34a",
-                                          color: "white",
-                                          fontSize: 10,
-                                        }}
-                                      >
-                                        SALVA
-                                      </button>
-                                    ) : (
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          setForwardedEditingOriginalName(
-                                            name
-                                          );
-                                          setForwardedEditingName(name);
-                                        }}
-                                        style={{
-                                          ...buttonStyle,
-                                          padding: "5px 7px",
-                                          background: "#dbeafe",
-                                          color: "#1d4ed8",
-                                          fontSize: 10,
-                                        }}
-                                      >
-                                        MODIFICA
-                                      </button>
-                                    )}
-
-                                    <button
-                                      type="button"
-                                      disabled={busy}
-                                      onClick={() =>
-                                        void deleteForwardedRecipient(name)
-                                      }
-                                      style={{
-                                        ...buttonStyle,
-                                        padding: "5px 7px",
-                                        background: "#fee2e2",
-                                        color: "#b91c1c",
-                                        fontSize: 10,
-                                      }}
-                                    >
-                                      ELIMINA
-                                    </button>
-                                  </div>
-                                ))}
-
-                                {!existingForwardedRecipients.length && (
-                                  <div
-                                    style={{
-                                      color: "#64748b",
-                                      fontSize: 11,
-                                    }}
-                                  >
-                                    Nessun suggerimento salvato.
-                                  </div>
-                                )}
-                              </div>
-                            )}
-                          </div>
-                        )}
                       </div>
                       </div>
                       {latestNoteByCandidateId.get(candidate.id) && (() => {
@@ -10273,9 +9808,6 @@ export default function Recruiting({
                       )}{findCvForContact(selectedCandidate) && cvSummaryButton(findCvForContact(selectedCandidate)!.source_candidate_id,true)}
                       <button type="button" style={{...buttonStyle,minHeight:40,fontSize:14,padding:"7px 14px",background:cvSummaryPresence[selectedCandidate.id]?"#16a34a":"#ffffff",color:cvSummaryPresence[selectedCandidate.id]?"#ffffff":"#334155",border:cvSummaryPresence[selectedCandidate.id]?"1px solid #16a34a":"1px solid #cbd5e1"}} onClick={()=>void openCvSummary(selectedCandidate)}>RIASSUNTO CV</button>
                       </div>
-
-
-
 
                       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                         <button
@@ -10942,7 +10474,7 @@ export default function Recruiting({
                                   busy || !noteStatusDraft ? 0.6 : 1,
                               }}
                             >
-                              {selectedCandidate.contactScope === "external"
+                              {selectedCandidate.contactScope === "external" || noteStatusDraft==="INOLTRATO_A"
                                 ? "SALVA"
                                 : "OK"}
                             </button>
@@ -14292,6 +13824,61 @@ export default function Recruiting({
         </div>
       )}
 
+      {recipientPrompt && (
+        <div className="recruiting-modal-backdrop" style={{zIndex:100000}}>
+          <form role="dialog" aria-modal="true" aria-label="Inoltrato a"
+            style={{background:"white",color:"#0f172a",padding:18,borderRadius:14,width:"min(440px,100%)",maxHeight:"85vh",overflowY:"auto",boxSizing:"border-box"}}
+            onKeyDown={e=>{if(e.key==="Escape") finishRecipient(null)}}
+            onSubmit={e=>{
+              e.preventDefault();
+              if(!chosenRecipient || (recipientChoice==="__NEW__" && !chosenRecipient.includes(" "))) return;
+              finishRecipient(chosenRecipient);
+            }}>
+            <h3 style={{marginTop:0}}>INOLTRATO A</h3>
+            <p style={{overflowWrap:"anywhere"}}>{recipientPrompt.candidate.fullName}</p>
+            <label>Destinatario
+              <select autoFocus required style={{...inputStyle,width:"100%",fontSize:16}} value={recipientChoice}
+                onChange={e=>setRecipientChoice(e.target.value)}>
+                <option value="">Seleziona destinatario</option>
+                {existingForwardedRecipients.map(name=><option key={name} value={name}>{name}</option>)}
+                <option value="__NEW__">AGGIUNGI</option>
+              </select>
+            </label>
+            {recipientChoice==="__NEW__" && <label style={{display:"block",marginTop:12}}>Nome e cognome
+              <input autoFocus required value={recipientInput} onChange={e=>setRecipientInput(e.target.value)}
+                style={{...inputStyle,width:"100%",fontSize:16,boxSizing:"border-box"}} />
+            </label>}
+            <div style={{display:"flex",gap:10,marginTop:18,justifyContent:"flex-end",flexWrap:"wrap"}}>
+              <button type="button" style={buttonStyle} onClick={()=>finishRecipient(null)}>Annulla</button>
+              <button type="submit" disabled={!chosenRecipient || (recipientChoice==="__NEW__" && !chosenRecipient.includes(" "))}
+                style={{...buttonStyle,background:"#4338ca",color:"white"}}>CONFERMA</button>
+            </div>
+          </form>
+        </div>
+      )}
+      {forwardListOpen && (
+        <div className="recruiting-modal-backdrop" style={{zIndex:10000}} onClick={()=>setForwardListOpen(false)}>
+          <div role="dialog" aria-modal="true" aria-label="Inoltrati" onClick={e=>e.stopPropagation()}
+            style={{background:"white",color:"#0f172a",padding:16,borderRadius:14,width:"min(680px,100%)",maxHeight:"85vh",overflowY:"auto",boxSizing:"border-box"}}>
+            <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",flexWrap:"wrap"}}>
+              <h3>INOLTRATI ({forwardedContacts.length})</h3>
+              <button type="button" style={buttonStyle} onClick={()=>setForwardListOpen(false)}>Chiudi</button>
+            </div>
+            {!forwardedContacts.length && <p>Nessun contatto inoltrato.</p>}
+            {forwardedContacts.map(c=><div key={c.id} style={{display:"flex",flexWrap:"wrap",alignItems:"center",gap:10,borderTop:"1px solid #e2e8f0",padding:"12px 0"}}>
+              <div style={{flex:"1 1 200px",overflowWrap:"anywhere",minWidth:0}}>
+                <strong>{c.fullName}</strong>
+                <div style={{color:"#4338ca"}}>Inoltrato a {c.forwardedTo || "—"}</div>
+              </div>
+              <button type="button" style={buttonStyle} onClick={()=>{
+                setForwardListOpen(false);
+                if(c.contactScope!==contactScope && section!=="all_contacts") openFullContactDetails(c.id);
+                else openCandidateFullDetails(c.id);
+              }}>Apri scheda</button>
+            </div>)}
+          </div>
+        </div>
+      )}
       {callbackOpen && (
         <div className="recruiting-modal-backdrop" onClick={()=>setCallbackOpen(false)} style={{zIndex:10000}}>
           <div role="dialog" aria-modal="true" aria-label="Da richiamare" onClick={e=>e.stopPropagation()} style={{background:"white",color:"#0f172a",borderRadius:14,padding:16,width:"min(680px, 94vw)",maxHeight:"85vh",overflowY:"auto",boxSizing:"border-box"}}>
@@ -14807,7 +14394,7 @@ export default function Recruiting({
                   fontSize: 13,
                 }}
               >
-                {hrIncomingCandidates.length} in arrivo ·{" "}
+                {hrIncomingCandidates.length + visibleExistingHrAlerts.length} in arrivo ·{" "}
                 {hrOutgoingPendingCount} in uscita
               </div>
             </div>
@@ -15241,7 +14828,7 @@ export default function Recruiting({
                 }}
               >
                 <span>
-                  IN ARRIVO ({hrIncomingCandidates.length})
+                  IN ARRIVO ({hrIncomingCandidates.length + visibleExistingHrAlerts.length})
                 </span>
 
                 {incomingNotificationPermission !== "granted" && (
@@ -15274,6 +14861,7 @@ export default function Recruiting({
                     <div key={note.id} style={{borderTop:"1px solid #fcd34d",paddingTop:10,marginTop:10}}>
                       <div style={{display:"flex",justifyContent:"space-between",gap:8,alignItems:"center",flexWrap:"wrap"}}>
                         <strong>{note.candidateName} · {formatDate(note.date)}</strong>
+                      {allCandidates.find(c=>c.id===note.candidateId && c.status==="INOLTRATO_A")?.forwardedTo && <strong>Inoltrato a {allCandidates.find(c=>c.id===note.candidateId)?.forwardedTo}</strong>}
                         <div style={{display:"flex",gap:7,alignItems:"center",flexWrap:"wrap"}}>
                           <button type="button" onClick={()=>void navigator.clipboard.writeText(visibleHrNoteText(note.text)).then(()=>setMessage("Nota copiata negli appunti.")).catch(()=>setMessage("Impossibile copiare la nota."))} style={{background:"#fff",color:"#1d4ed8",border:"1px solid #93c5fd",borderRadius:999,padding:"7px 13px",fontSize:12,fontWeight:700,cursor:"pointer"}}>📋 Copia</button>
                           <button type="button" onClick={()=>{if(note.candidateId){openFullContactDetails(note.candidateId);}else{setMessage("Scheda contatto non collegata a questa nota.");}}} style={{background:"#0f766e",color:"#fff",border:"none",borderRadius:999,padding:"7px 13px",fontSize:12,fontWeight:700,cursor:"pointer"}}>↗ Scheda contatto</button>
@@ -15774,28 +15362,17 @@ export default function Recruiting({
                   role="button"
                   tabIndex={0}
                   onClick={() => {
-                    setContactEditMode(false);
-                    setSelectedCandidateId(note.candidateId);
-                    setSection("contacts");
-                    window.setTimeout(() => {
-                      document
-                        .getElementById(
-                          `recruiting-candidate-${note.candidateId}`
-                        )
-                        ?.scrollIntoView({
-                          behavior: "smooth",
-                          block: "center",
-                        });
-                    }, 80);
+                      openFullContactDetails(note.candidateId);
+
                   }}
                   onKeyDown={(event) => {
                     if (
                       event.key === "Enter" ||
                       event.key === " "
                     ) {
-                      setContactEditMode(false);
-                      setSelectedCandidateId(note.candidateId);
-                      setSection("contacts");
+                        openFullContactDetails(note.candidateId);
+
+
                     }
                   }}
                   style={{
@@ -15830,6 +15407,7 @@ export default function Recruiting({
                         {candidate?.fullName ||
                           "NOMINATIVO NON DISPONIBILE"}
                       </strong>
+                      {candidate?.status==="INOLTRATO_A" && <div>Inoltrato a {candidate.forwardedTo}</div>}
                       <div
                         style={{
                           marginTop: 4,
