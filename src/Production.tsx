@@ -613,23 +613,16 @@ export default function Production({ view = "produzione", onOpenDetail, sharedAg
       .sort((a, b) => b.value.localeCompare(a.value));
   }, [rows]);
 
-  const includedByAgentKey = useMemo(() => {
-    const map = new Map<string, boolean>();
-    agentZones.forEach((item) => map.set(item.agentKey, item.includeInReport));
-    return map;
-  }, [agentZones]);
-
   const agents = useMemo(
     () =>
       Array.from(
         new Set<string>(
           rows
-            .filter((row) => includedByAgentKey.get(row.agentKey) !== false)
             .map((row) => row.agente)
             .filter(Boolean) as string[]
         )
       ).sort((a, b) => a.localeCompare(b, "it")),
-    [rows, includedByAgentKey]
+    [rows]
   );
 
   const zoneByAgentKey = useMemo(() => {
@@ -650,7 +643,6 @@ export default function Production({ view = "produzione", onOpenDetail, sharedAg
   const matchesSharedAgent=(name:string)=>!sharedAgents.length||sharedAgents.includes(String(name||"").trim().toLocaleUpperCase("it-IT").replace(/\s+/g," "));
   const filteredRows = useMemo(() => {
     return rows.filter((row) => {
-      if (includedByAgentKey.get(row.agentKey) === false) return false;
       if(!matchesSharedAgent(row.agente))return false;
 
       const periodKey = row.periodStart + "|" + row.periodEnd;
@@ -661,7 +653,7 @@ export default function Production({ view = "produzione", onOpenDetail, sharedAg
       if (zonesSelected.length && !zonesSelected.includes(zone)) return false;
       return true;
     });
-  }, [rows, periodsSelected, commoditiesSelected, agentsSelected, zonesSelected, zoneByAgentKey, includedByAgentKey,sharedAgents]);
+  }, [rows, periodsSelected, commoditiesSelected, agentsSelected, zonesSelected, zoneByAgentKey,sharedAgents]);
 
   const totals = useMemo(() => {
     return filteredRows.reduce(
@@ -992,12 +984,6 @@ export default function Production({ view = "produzione", onOpenDetail, sharedAg
         item.agentKey === agent.agentKey ? { ...item, includeInReport } : item
       )
     );
-
-    if (!includeInReport) {
-      setAgentsSelected((current) =>
-        current.filter((name) => name !== agent.agente)
-      );
-    }
 
     setZonesDirty(true);
     setZoneMessage("");
