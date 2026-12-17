@@ -10,7 +10,7 @@ import { supabase, supabaseAnonKey, supabaseUrl } from "./supabase";
 import Ateco from "./Ateco";
 import Archive from "./Archive";
 import AgentProduction from "./AgentProduction";
-import { adminCreateUser, adminDeleteUser, adminListUsers, adminLogin, adminLogout, adminSetFullAccess, adminSetDashboardTabs, adminUpdateUser, adminUpsertSettings, ensureAdminSession, getAdminSessionToken } from "./adminSecurity";
+import { adminCreateUser, adminDeleteUser, adminListUsers, adminLogin, adminLogout, adminSetFullAccess, adminSetDashboardTabs, adminUpdateUser, adminGetSetting, adminUpsertSettings, ensureAdminSession, getAdminSessionToken } from "./adminSecurity";
 import {
   agentLogin,
   ensureAgentSession,
@@ -13868,10 +13868,24 @@ const catalogSources = ["Luce","Gas"];
 const catalogTypes = ["Variabile","Fisso 12 mesi","Fisso 24 mesi","Bilanciata"];
 const catalogNotes = "Offerte variabili: al PUN per la luce o al PSV per il gas si aggiunge il totale spread della riga.\nBilanciata luce: la quota variabile segue il PUN più il totale indicato. La restante quota è a prezzo fisso.\nLa commercializzazione della bilanciata si paga una sola volta al mese.";
 const catalogDefaults = {
-  month:"", expiry:"", notes:[catalogNotes,catalogNotes],
+  month:"", issued:"", expiry:"", notes:[catalogNotes,catalogNotes],
   hidden:[] as string[], columns:[] as number[]
 };
 type CatalogConfig = typeof catalogDefaults;
+const catalogToday=()=>new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Rome",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+function restoreCatalog(saved:Partial<CatalogConfig>|null):CatalogConfig{
+  return {...catalogDefaults,...saved,issued:saved?.issued||catalogToday(),
+    notes:catalogDefaults.notes.map((note,i)=>saved?.notes?.[i]??note)};
+}
+async function persistCatalog(config:CatalogConfig){
+  if(!config.issued)throw Error("Inserisci la data del listino.");
+  const snapshot={...config,month:catalogMonth(config.month)};
+  await adminUpsertSettings([{key:catalogKey,value_json:snapshot}]);
+  const saved=await adminGetSetting(catalogKey);
+  if(!saved||Object.entries(snapshot).some(([key,value])=>JSON.stringify(saved[key])!==JSON.stringify(value)))
+    throw Error("La configurazione riletta da Supabase non coincide. Riprova il salvataggio.");
+  return restoreCatalog(saved);
+}
 type CatalogEntry = {segment:string; source:string; kind:string; name:string; id:string; rows:string[][]; missing:boolean};
 function catalogEntries(energy:EnergyOffer[],gas:GasOffer[],prices:PunPsvRow[],visibility:OfferVisibilitySettings){
   const entries:CatalogEntry[]=[];
@@ -14012,7 +14026,7 @@ function catalogPdf(entries:CatalogEntry[],config:CatalogConfig,preview:boolean)
       field.fontSize=9.5;field.maxFontSize=9.5;field.value=note;pdf.addField(field);
     }
     rect(24,788,547,1,orange);
-    text("Listino del "+new Date().toLocaleDateString("it-IT")+(config.expiry?"    •    Scadenza offerte "+config.expiry.split("-").reverse().join("/"):""),24,804,9,navy,true);
+    text("Listino del "+(config.issued||catalogToday()).split("-").reverse().join("/")+(config.expiry?"    •    Scadenza offerte "+config.expiry.split("-").reverse().join("/"):""),24,804,9,navy,true);
     text((index+1)+" / "+pages.length,571,804,9,orange,true,"right");
     text("Gli importi riguardano le sole componenti indicate. Non rappresentano il costo complessivo della bolletta.",24,819,8);
   });
@@ -14030,17 +14044,18 @@ function CommercialCatalog({download}:{download:(doc:jsPDF,name:string)=>Promise
   const askFileName=()=>setFileDraft(catalogSuggestedName(config));
   const read=async()=>{
     const {data,error}=await supabase.from("app_settings").select("key,value_json")
-      .in("key",[catalogKey,"energyOffers","gasOffers","punPsvRows","offerVisibility"]);
+      .in("key",["energyOffers","gasOffers","punPsvRows"]);
     if(error)throw error;
     const map=Object.fromEntries((data||[]).map(r=>[r.key,r.value_json]));
     if(![map.energyOffers,map.gasOffers,map.punPsvRows].every(Array.isArray))throw Error("Listini online non disponibili.");
-    const rows=catalogEntries(map.energyOffers,map.gasOffers,map.punPsvRows,{...DEFAULT_OFFER_VISIBILITY,...map.offerVisibility});
-    return {rows,saved:map[catalogKey]};
+    const visibility=await adminGetSetting("offerVisibility");
+    const rows=catalogEntries(map.energyOffers,map.gasOffers,map.punPsvRows,{...DEFAULT_OFFER_VISIBILITY,...visibility});
+    return {rows};
   };
   const load=async()=>{
     try{
-      const {rows,saved}=await read();
-      setEntries(rows);setConfig({...catalogDefaults,...saved});setReady(true);setMessage("");
+      const [{rows},saved]=await Promise.all([read(),adminGetSetting(catalogKey)]);
+      setEntries(rows);setConfig(restoreCatalog(saved));setReady(true);setMessage("");
     }catch(e:any){setMessage(e.message)}
   };
   useEffect(()=>{void load()},[]);
@@ -14062,9 +14077,10 @@ function CommercialCatalog({download}:{download:(doc:jsPDF,name:string)=>Promise
     setBusy(true);setMessage("");
     try{
       if(mode==="save"){
-        await adminUpsertSettings([{key:catalogKey,value_json:config}]);
-        setMessage("Configurazione e note salvate su Supabase.");return;
+        setConfig(await persistCatalog(config));
+        setMessage("Configurazione, date e note salvate e verificate su Supabase.");return;
       }
+      if(!config.issued)throw Error("Inserisci la data del listino.");
       const {rows}=await read();
       setEntries(rows);
       const pick=rows.filter(chosen);
@@ -14110,9 +14126,11 @@ function CommercialCatalog({download}:{download:(doc:jsPDF,name:string)=>Promise
     <fieldset disabled={busy} style={{border:0,padding:0,margin:0,minWidth:0}}>
       <div style={line}>
         <label>Mese listino <input type="month" value={config.month} onChange={e=>patch({month:e.target.value})}/></label>
+        <label>Data di inserimento <input type="date" required value={config.issued} onChange={e=>patch({issued:e.target.value})}/></label>
         <label>Scadenza offerte <input type="date" value={config.expiry} onChange={e=>patch({expiry:e.target.value})}/></label>
       </div>
-      <p style={{fontSize:13}}>Lascia vuoto il mese per usare quello corrente. I prezzi sono quelli salvati online, anche se cambi l’intestazione.</p>
+      {config.expiry && config.expiry<config.issued && <p role="alert" style={{color:"#a34109",fontWeight:700}}>La scadenza precede la data di inserimento. Verifica l’anno prima di scaricare il PDF.</p>}
+      <p style={{fontSize:13}}>Il mese determina il titolo e il nome del file. La data di inserimento e la scadenza compaiono a fondo pagina. I prezzi sono quelli salvati online.</p>
       <div style={line}>{toggle("Tutte le offerte",entries)}
         {[...catalogSegments,...catalogSources,...catalogTypes].map(label=>toggle(label,entries.filter(e=>[e.segment,e.source,e.kind].includes(label))))}
       </div>
