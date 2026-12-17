@@ -13947,6 +13947,12 @@ function catalogFileName(raw:string){
   const name=raw.replace(/[\\/:*?"<>|\u0000-\u001f]/g,"-").trim().replace(/(?:\.pdf)+$/i,"").replace(/[. ]+$/,"");
   return name ? name+".pdf" : "";
 }
+function catalogNoteLines(pdf:jsPDF,note:string,segment:string){
+  pdf.setFont("helvetica","normal");pdf.setFontSize(9.5);
+  const lines=pdf.splitTextToSize(note,524);
+  if(lines.length>8)throw Error("Riduci le note "+segment+" a massimo 8 righe stampabili. Attualmente sono "+lines.length+".");
+  return lines;
+}
 function catalogPdf(entries:CatalogEntry[],config:CatalogConfig,preview:boolean){
   const pdf=new jsPDF({unit:"pt",format:"a4",orientation:"portrait"});
   const pages=catalogSegments.filter(segment=>entries.some(e=>e.segment===segment));
@@ -13975,7 +13981,10 @@ function catalogPdf(entries:CatalogEntry[],config:CatalogConfig,preview:boolean)
     const sources=Array.from(new Set(blocks.map(b=>b.source)));
     text(sources.join("   /   ").toUpperCase(),571,69,10,navy,true,"right");
     const count=blocks.reduce((n,b)=>n+b.rows.length,0);
-    const height=Math.min(40,(630-sources.length*30-blocks.length*29)/count);
+    const note=catalogPageNotes(config,entries,segment);
+    const lines=catalogNoteLines(pdf,note,segment);
+    const extraSpace=Math.max(0,lines.length-4)*13;
+    const height=Math.min(40,(630-extraSpace-sources.length*30-blocks.length*29)/count);
     let y=86,last="";
     for(const {source,kind,rows} of blocks){
       const light=source==="Luce",color=light?orange:blue,ink=light?"#A94410":"#123E69";
@@ -14014,15 +14023,11 @@ function catalogPdf(entries:CatalogEntry[],config:CatalogConfig,preview:boolean)
       });
       y+=6;
     }
-    const note=catalogPageNotes(config,entries,segment);
-    pdf.setFont("helvetica","normal");pdf.setFontSize(9.5);
-    const lines=pdf.splitTextToSize(note,524);
-    if(lines.length>4)throw Error("Riduci le note "+segment+" a quattro righe stampabili.");
-    rect(24,724,547,56,"#F1F5F9");
-    if(preview){pdf.setTextColor(navy);if(note)pdf.text(lines,32,738);}
+    rect(24,724-extraSpace,547,56+extraSpace,"#F1F5F9");
+    if(preview){pdf.setTextColor(navy);pdf.setFont("helvetica","normal");pdf.setFontSize(9.5);if(note)pdf.text(lines,32,738-extraSpace);}
     else {
       const field=new ((pdf as any).AcroForm.TextField)();
-      field.fieldName="Note_"+segment;field.Rect=[31,729,533,48];field.multiline=true;
+      field.fieldName="Note_"+segment;field.Rect=[31,729-extraSpace,533,48+extraSpace];field.multiline=true;
       field.fontSize=9.5;field.maxFontSize=9.5;field.value=note;pdf.addField(field);
     }
     rect(24,788,547,1,orange);
@@ -14077,6 +14082,8 @@ function CommercialCatalog({download}:{download:(doc:jsPDF,name:string)=>Promise
     setBusy(true);setMessage("");
     try{
       if(mode==="save"){
+        const measure=new jsPDF({unit:"pt",format:"a4"});
+        for(const segment of catalogSegments)catalogNoteLines(measure,catalogPageNotes(config,selected,segment),segment);
         setConfig(await persistCatalog(config));
         setMessage("Configurazione, date e note salvate e verificate su Supabase.");return;
       }
@@ -14152,9 +14159,9 @@ function CommercialCatalog({download}:{download:(doc:jsPDF,name:string)=>Promise
           </div>
         })}
         <label>Note a fondo pagina · {segment}
-          <textarea rows={5} value={catalogPageNotes(config,selected,segment)} style={{width:"100%",boxSizing:"border-box",marginTop:6,padding:10,fontSize:14}} onChange={e=>patch({notes:config.notes.map((v,j)=>j===i?e.target.value:v)})}/>
+          <textarea rows={8} value={catalogPageNotes(config,selected,segment)} style={{width:"100%",boxSizing:"border-box",marginTop:6,padding:10,fontSize:14}} onChange={e=>patch({notes:config.notes.map((v,j)=>j===i?e.target.value:v)})}/>
         </label>
-        <small>Massimo 4 righe nel PDF. Le note personalizzate rimangono invariate quando cambi le offerte.</small>
+        <small>Massimo 8 righe nel PDF, compresi gli a capo automatici. Le note personalizzate rimangono invariate quando cambi le offerte.</small>
         <button type="button" style={{...btn,marginTop:8,fontSize:12,padding:8}} onClick={()=>patch({notes:config.notes.map((v,j)=>j===i?catalogNotes:v)})}>Ripristina note automatiche</button>
       </div>)}</div>
       <p>{selected.length} offerte selezionate su {entries.length}</p>
