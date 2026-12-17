@@ -13921,13 +13921,25 @@ function catalogPageNotes(config:CatalogConfig,entries:CatalogEntry[],segment:st
   if(list.some(e=>e.kind==="Bilanciata"))lines.push(...catalogNotes.split("\n").slice(1));
   return lines.join("\n");
 }
+function catalogMonth(month:string){
+  return month||new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Rome",year:"numeric",month:"2-digit"}).format(new Date());
+}
+function catalogSuggestedName(config:CatalogConfig){
+  const month=new Date(catalogMonth(config.month)+"-01T12:00:00").toLocaleDateString("it-IT",{month:"long"}).toLocaleUpperCase("it");
+  const expiry=config.expiry ? " "+config.expiry.split("-").reverse().join("-") : "";
+  return "GUIDA LISTINI "+month+" SCADENZA"+expiry;
+}
+function catalogFileName(raw:string){
+  const name=raw.replace(/[\\/:*?"<>|\u0000-\u001f]/g,"-").trim().replace(/(?:\.pdf)+$/i,"").replace(/[. ]+$/,"");
+  return name ? name+".pdf" : "";
+}
 function catalogPdf(entries:CatalogEntry[],config:CatalogConfig,preview:boolean){
   const pdf=new jsPDF({unit:"pt",format:"a4",orientation:"portrait"});
   const pages=catalogSegments.filter(segment=>entries.some(e=>e.segment===segment));
   if(!pages.length)throw Error("Seleziona almeno un’offerta.");
   const invalid=entries.find(e=>e.missing);
   if(invalid)throw Error("Prezzo mancante o non valido per "+invalid.source+" "+invalid.name+". Verifica i listini.");
-  const month=config.month||new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Rome",year:"numeric",month:"2-digit"}).format(new Date());
+  const month=catalogMonth(config.month);
   const title=new Date(month+"-01T12:00:00").toLocaleDateString("it-IT",{month:"long",year:"numeric"}).toUpperCase();
   const navy="#142C4B",orange="#E96D1B",blue="#1064A4",white="#FFFFFF";
   const rect=(x:number,y:number,width:number,h:number,color:string)=>{pdf.setFillColor(color);pdf.rect(x,y,width,h,"F")};
@@ -14004,7 +14016,7 @@ function catalogPdf(entries:CatalogEntry[],config:CatalogConfig,preview:boolean)
     text((index+1)+" / "+pages.length,571,804,9,orange,true,"right");
     text("Gli importi riguardano le sole componenti indicate. Non rappresentano il costo complessivo della bolletta.",24,819,8);
   });
-  return {pdf,filename:"Listini_"+pages.join("_")+"_"+month+".pdf"};
+  return {pdf};
 }
 
 function CommercialCatalog({download}:{download:(doc:jsPDF,name:string)=>Promise<void>}){
@@ -14013,6 +14025,9 @@ function CommercialCatalog({download}:{download:(doc:jsPDF,name:string)=>Promise
   const [ready,setReady]=useState(false),[busy,setBusy]=useState(false);
   const [message,setMessage]=useState("Caricamento listini…");
   const [images,setImages]=useState<string[]>([]);
+  const [fileDraft,setFileDraft]=useState<string|null>(null);
+  const proposedFile=catalogFileName(fileDraft??"");
+  const askFileName=()=>setFileDraft(catalogSuggestedName(config));
   const read=async()=>{
     const {data,error}=await supabase.from("app_settings").select("key,value_json")
       .in("key",[catalogKey,"energyOffers","gasOffers","punPsvRows","offerVisibility"]);
@@ -14043,7 +14058,7 @@ function CommercialCatalog({download}:{download:(doc:jsPDF,name:string)=>Promise
         }}/>{label}
     </label>
   };
-  const run=async(mode:"save"|"preview"|"pdf")=>{
+  const run=async(mode:"save"|"preview"|"pdf",filename="")=>{
     setBusy(true);setMessage("");
     try{
       if(mode==="save"){
@@ -14056,7 +14071,7 @@ function CommercialCatalog({download}:{download:(doc:jsPDF,name:string)=>Promise
       if(JSON.stringify(pick)!==JSON.stringify(selected)){
         setImages([]);setMessage("I listini sono cambiati. Controlla la selezione e riprova.");return;
       }
-      const {pdf,filename}=catalogPdf(pick,config,mode==="preview");
+      const {pdf}=catalogPdf(pick,config,mode==="preview");
       if(mode==="pdf"){
         const bridge=(window as any).AndroidFiles;
         if(typeof bridge?.savePdf==="function") bridge.savePdf(pdf.output("datauristring").split(",")[1],filename);
@@ -14086,7 +14101,7 @@ function CommercialCatalog({download}:{download:(doc:jsPDF,name:string)=>Promise
   const grid:React.CSSProperties={display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,340px),1fr))",gap:12};
   const actions=<div style={line}>
     <button type="button" disabled={!selected.length||busy} style={btn} onClick={()=>void run("preview")}>ANTEPRIMA PDF</button>
-    <button type="button" disabled={!selected.length||busy} style={{...btn,background:"#AE460F"}} onClick={()=>void run("pdf")}>SCARICA PDF</button>
+    <button type="button" disabled={!selected.length||busy} style={{...btn,background:"#AE460F"}} onClick={askFileName}>SCARICA PDF</button>
     <button type="button" disabled={busy} style={{...btn,background:"#1064A4"}} onClick={()=>void run("save")}>SALVA CONFIGURAZIONE</button>
   </div>;
   return <section style={{background:"white",padding:16,borderRadius:14,color:"#142C4B",minWidth:0}}>
@@ -14128,10 +14143,26 @@ function CommercialCatalog({download}:{download:(doc:jsPDF,name:string)=>Promise
       {actions}
       <p role="status">{busy?"Operazione in corso…":message}</p>
     </fieldset>}
+    {fileDraft!==null&&<div style={{position:"fixed",inset:0,zIndex:100010,background:"rgba(15,30,50,.65)",display:"grid",placeItems:"center",padding:14}}>
+      <form role="dialog" aria-modal="true" aria-labelledby="catalog-file-title"
+        style={{background:"white",color:"#142C4B",padding:20,borderRadius:16,width:"min(490px,100%)",boxSizing:"border-box",maxHeight:"90vh",overflowY:"auto"}}
+        onKeyDown={e=>{if(e.key==="Escape"){e.preventDefault();setFileDraft(null)}}}
+        onSubmit={e=>{e.preventDefault();if(!proposedFile||busy)return;setFileDraft(null);void run("pdf",proposedFile)}}>
+        <h3 id="catalog-file-title" style={{marginTop:0}}>Nome del file PDF</h3>
+        <input aria-label="Nome file" autoFocus maxLength={150} value={fileDraft} onChange={e=>setFileDraft(e.target.value)}
+          style={{boxSizing:"border-box",width:"100%",fontSize:16,padding:11,border:"1px solid #94a3b8",borderRadius:8}}/>
+        <p style={{fontSize:13,overflowWrap:"anywhere"}}>{proposedFile||"Inserisci un nome per il file."}</p>
+        {!config.expiry&&<p style={{fontSize:13}}>Scadenza non impostata. Puoi aggiungere la data al nome del file.</p>}
+        <div style={{...line,justifyContent:"flex-end"}}>
+          <button type="button" style={{...btn,background:"#475569"}} onClick={()=>setFileDraft(null)}>ANNULLA</button>
+          <button type="submit" disabled={!proposedFile||busy} style={{...btn,background:"#AE460F"}}>SALVA PDF</button>
+        </div>
+      </form>
+    </div>}
     {images.length>0&&<div role="dialog" aria-modal="true" aria-label="Anteprima listino" style={{position:"fixed",inset:0,zIndex:99999,background:"#283647",overflow:"auto"}}>
       <div style={{...line,position:"sticky",top:0,padding:10,background:"white"}}>
         <button type="button" style={btn} onClick={()=>setImages([])}>CHIUDI</button>
-        <button type="button" style={btn} disabled={busy} onClick={()=>void run("pdf")}>SCARICA PDF</button>{message}
+        <button type="button" style={btn} disabled={busy} onClick={askFileName}>SCARICA PDF</button>{message}
       </div>
       {images.map((src,i)=><img key={i} src={src} alt={"Listino pagina "+(i+1)} style={{display:"block",width:"100%",maxWidth:900,margin:"14px auto"}}/>)}
     </div>}
