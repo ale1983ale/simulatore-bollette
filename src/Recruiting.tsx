@@ -15407,6 +15407,9 @@ export default function Recruiting({
               const candidate = allCandidates.find(
                 (item) => item.id === note.candidateId
               );
+              const recipient = candidate?.forwardedTo?.trim().replace(/\s+/g, " ").toLocaleUpperCase("it");
+              const noteName = recipient || "ALESSIO CEDRONI";
+              const clipboardNote = `${formatDate(note.noteDate)} - ${noteName}: - ${note.noteText}`;
               const statusStyle = candidate
                 ? getStatusDefinition(candidate.status)
                 : statusPaletteByKey("slate");
@@ -15503,14 +15506,14 @@ export default function Recruiting({
                       whiteSpace: "pre-wrap",
                     }}
                   >
-                    {note.calledByMe && (
+                    {(note.calledByMe || recipient) && (
                       <strong
                         style={{
                           color: "#6d28d9",
                           marginRight: 6,
                         }}
                       >
-                        ALESSIO CEDRONI DICE:
+                        {noteName} DICE:
                       </strong>
                     )}
                     {note.noteText}
@@ -15549,7 +15552,7 @@ export default function Recruiting({
                         onClick={async (event) => {
                           event.stopPropagation();
                           const copied = await copyPlainText(
-                            `${formatDate(note.noteDate)} - ALESSIO CEDRONI: - ${note.noteText}`
+                          clipboardNote
                           );
                           setMessage(
                             copied
