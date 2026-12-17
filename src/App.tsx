@@ -13860,7 +13860,286 @@ function AgentDashboard({
   );
 }
 
+
+// Listini commerciali: solo impostazioni di stampa, mai copie dei prezzi.
+const catalogKey = "commercialCatalogV1";
+const catalogSegments = ["Domestico","Business"];
+const catalogSources = ["Luce","Gas"];
+const catalogTypes = ["Variabile","Fisso 12 mesi","Fisso 24 mesi","Bilanciata"];
+const catalogNotes = "Offerte variabili: al PUN per la luce o al PSV per il gas si aggiunge il totale spread della riga.\nBilanciata luce: la quota variabile segue il PUN più il totale indicato. La restante quota è a prezzo fisso.\nLa commercializzazione della bilanciata si paga una sola volta al mese.";
+const catalogDefaults = {
+  month:"", expiry:"", notes:[catalogNotes,catalogNotes],
+  hidden:[] as string[], columns:[] as number[]
+};
+type CatalogConfig = typeof catalogDefaults;
+type CatalogEntry = {segment:string; source:string; kind:string; name:string; id:string; rows:string[][]; missing:boolean};
+function catalogEntries(energy:EnergyOffer[],gas:GasOffer[],prices:PunPsvRow[],visibility:OfferVisibilitySettings){
+  const entries:CatalogEntry[]=[];
+  const fmt=(n:number)=>n.toFixed(4).replace(".",",");
+  const order=["CASA","VALORE","IMPRESA","SCELTA"];
+  for(const segment of catalogSegments) for(const source of catalogSources){
+    const light=source==="Luce", home=segment==="Domestico";
+    for(const offer of (light?energy:gas)){
+      const name=sicuraName(offer.nome.trim().toUpperCase());
+      if(offer.visibile===false) continue;
+      const fixed=/^\+SICURA (DOMESTICO|BUSINESS) (12|24) MESI$/.test(name);
+      const balanced=light && name===(home?BALANCED_DOMESTIC_NAME:BALANCED_BUSINESS_NAME);
+      const variable=/^\+(CASA|VALORE|IMPRESA|SCELTA)( UNICA| SPECIAL)?$/.test(name);
+      if(!variable && !fixed && !balanced)continue;
+      if(fixed && (!name.includes(segment.toUpperCase()) || !(light?visibility.energyFixed:visibility.gasFixed)))continue;
+      if(balanced && !visibility.energyBalanced)continue;
+      if(variable && name.startsWith("+CASA")!==home)continue;
+      if(light ? !normalizedEnergyOfferGroups(offer as EnergyOffer).some(g=>home?g==="DOMESTICI":g==="BTA"||g==="MT") : !gasOfferAllowsUse(offer as GasOffer,segment))continue;
+      const kind=balanced?catalogTypes[3]:fixed?catalogTypes[name.includes("24 MESI")?2:1]:catalogTypes[0];
+      const id=[segment,source,name].join("/");
+      if(entries.some(e=>e.id===id))continue;
+      const ref=prices.find(p=>p.mese===(balanced?name:fixedSicuraLabel(home,name)));
+      const price=Number(light?ref?.mono:ref?.psv);
+      const extra=Number(light?(offer as EnergyOffer).maggiorazioneCapacityMarket:(offer as GasOffer).quotaVariabile);
+      const fee=Number(offer.canone), spread=Number(offer.spread);
+      const fixedExtra=Number((offer as EnergyOffer).maggiorazioneCapacityMarketFissa??0);
+      const missing=![extra,fee,spread,fixedExtra].every(Number.isFinite)||((fixed||balanced)&&!(Number.isFinite(price)&&price>0));
+      const range=light&&!home&&variable?(name.startsWith("+VALORE")?"Fino a 10.000 kWh":name.startsWith("+IMPRESA")?"10.001 – 80.000 kWh":"Oltre 80.000 kWh"):"";
+      const line=(label:string,a:number,b:number,show=true)=>[label,fmt(a),b?fmt(b):"–",fmt(a+b),show?fee.toFixed(2).replace(".",",")+" €":"",range];
+      const share=balancedShares(offer as EnergyOffer);
+      const rows=balanced?[line(share.variable+"% variabile • PUN",spread,extra),line(share.fixed+"% fisso",price,fixedExtra,false)]:
+        [line(fixed?"+SICURA   "+(name.includes("24 MESI")?"24":"12")+" mesi":name,fixed?price:spread,extra)];
+      entries.push({name,kind,id,segment,source,rows,missing});
+    }
+  }
+  const rank=(e:CatalogEntry)=>catalogTypes.indexOf(e.kind)*100+order.findIndex(k=>e.name.startsWith("+"+k))*3+(e.name.endsWith("SPECIAL")?2:e.name.endsWith("UNICA")?1:0);
+  return entries.sort((a,b)=>rank(a)-rank(b));
+}
+
+function catalogPageNotes(config:CatalogConfig,entries:CatalogEntry[],segment:string){
+  const value=config.notes[catalogSegments.indexOf(segment)];
+  if(value!==catalogNotes)return value||"";
+  const list=entries.filter(e=>e.segment===segment);
+  const indices=catalogSources.filter(source=>list.some(e=>e.source===source&&e.kind==="Variabile"))
+    .map(source=>source==="Luce"?"al PUN per la luce":"al PSV per il gas");
+  const lines=indices.length?["Offerte variabili: "+indices.join(" o ")+" si aggiunge il totale spread della riga."]:[];
+  if(list.some(e=>e.kind==="Bilanciata"))lines.push(...catalogNotes.split("\n").slice(1));
+  return lines.join("\n");
+}
+function catalogPdf(entries:CatalogEntry[],config:CatalogConfig,preview:boolean){
+  const pdf=new jsPDF({unit:"pt",format:"a4",orientation:"portrait"});
+  const pages=catalogSegments.filter(segment=>entries.some(e=>e.segment===segment));
+  if(!pages.length)throw Error("Seleziona almeno un’offerta.");
+  const invalid=entries.find(e=>e.missing);
+  if(invalid)throw Error("Prezzo mancante o non valido per "+invalid.source+" "+invalid.name+". Verifica i listini.");
+  const month=config.month||new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Rome",year:"numeric",month:"2-digit"}).format(new Date());
+  const title=new Date(month+"-01T12:00:00").toLocaleDateString("it-IT",{month:"long",year:"numeric"}).toUpperCase();
+  const navy="#142C4B",orange="#E96D1B",blue="#1064A4",white="#FFFFFF";
+  const rect=(x:number,y:number,width:number,h:number,color:string)=>{pdf.setFillColor(color);pdf.rect(x,y,width,h,"F")};
+  const text=(s:string,x:number,y:number,size:number,color=navy,bold=false,align:"left"|"right"|"center"="left",max=550)=>{
+    pdf.setFont("helvetica",bold?"bold":"normal");pdf.setFontSize(size);pdf.setTextColor(color);
+    const width=pdf.getTextWidth(s);if(width>max)pdf.setFontSize(size*max/width);
+    pdf.text(s,x,y,{align});
+  };
+  pages.forEach((segment,index)=>{
+    if(index)pdf.addPage();
+    rect(0,0,295,5,orange);rect(295,0,301,5,blue);
+    text("+ENERGIA",24,36,20,orange,true);
+    text("LISTINI COMMERCIALI    /    "+title,571,32,10,navy,true,"right");
+    text(segment,24,70,23,navy,true);
+    const items=entries.filter(e=>e.segment===segment);
+    const blocks=catalogSources.flatMap(source=>["Variabile","Fisso","Bilanciata"].map(kind=>({
+      source,kind,rows:items.filter(e=>e.source===source&&e.kind.startsWith(kind)).flatMap(e=>e.rows)
+    }))).filter(b=>b.rows.length);
+    const sources=Array.from(new Set(blocks.map(b=>b.source)));
+    text(sources.join("   /   ").toUpperCase(),571,69,10,navy,true,"right");
+    const count=blocks.reduce((n,b)=>n+b.rows.length,0);
+    const height=Math.min(40,(630-sources.length*30-blocks.length*29)/count);
+    let y=86,last="";
+    for(const {source,kind,rows} of blocks){
+      const light=source==="Luce",color=light?orange:blue,ink=light?"#A94410":"#123E69";
+      if(last!==source){
+        rect(24,y,547,27,color);text(source.toUpperCase(),34,y+18,12,white,true);
+        text((light?"€/kWh":"€/Smc")+(config.columns.includes(4)?"":"    /    Commercializzazione in €/mese"),561,y+17,9,white,true,"right");
+        y+=30;last=source;
+      }
+      const variable=kind==="Variabile",fixed=kind==="Fisso",range=light&&variable&&segment==="Business";
+      const labels=[variable?"Variabile • "+(light?"PUN":"PSV"):fixed?"Fisso • durata":"+BILANCIATA",variable?"Spread":fixed?"Prezzo":"Spread / prezzo",light?"Maggioraz. Cap. Market":"Quota variabile",variable?"Totale spread":fixed?"Totale prezzo":"Totale quota","Commerc.","Consumo annuo"];
+      const widths=range?[118,49,92,67,65,156]:[149,81,120,92,105,0];
+      const cols=widths.map((_,i)=>i).filter(i=>widths[i]&&!config.columns.includes(i));
+      const scale=547/cols.reduce((n,i)=>n+widths[i],0);
+      rect(24,y,547,23,ink);
+      let x=24;
+      for(const i of cols){
+        const width=widths[i]*scale;
+        text(labels[i],x+(i?width/2:7),y+15,i?8:9,white,true,i?"center":"left",width-6);x+=width;
+      }
+      y+=23;
+      rows.forEach((row,j)=>{
+        x=24;
+        for(const i of cols){
+          const width=widths[i]*scale;
+          const bg=light?["#FFF8F0","#FFEBD7"]:["#F3F9FF","#E4F1FC"];
+          const stripe=range?Math.floor(j/3)%2:j%2;
+          if(i!==5||!j||row[i]!==rows[j-1][i]){
+            let span=1;
+            if(i===5)while(rows[j+span]?.[i]===row[i])span++;
+            rect(x,y,width-1,height*span-1,i===1||i===2?"#F5F8FC":bg[stripe]);
+            text(row[i],x+(i?width/2:7),y+height*span/2+3,range?8.7:9.5,i?navy:ink,i===0||i>=3,i?"center":"left",width-10);
+          }
+          x+=width;
+        }
+        y+=height;
+      });
+      y+=6;
+    }
+    const note=catalogPageNotes(config,entries,segment);
+    pdf.setFont("helvetica","normal");pdf.setFontSize(9.5);
+    const lines=pdf.splitTextToSize(note,524);
+    if(lines.length>4)throw Error("Riduci le note "+segment+" a quattro righe stampabili.");
+    rect(24,724,547,56,"#F1F5F9");
+    if(preview){pdf.setTextColor(navy);if(note)pdf.text(lines,32,738);}
+    else {
+      const field=new ((pdf as any).AcroForm.TextField)();
+      field.fieldName="Note_"+segment;field.Rect=[31,729,533,48];field.multiline=true;
+      field.fontSize=9.5;field.maxFontSize=9.5;field.value=note;pdf.addField(field);
+    }
+    rect(24,788,547,1,orange);
+    text("Listino del "+new Date().toLocaleDateString("it-IT")+(config.expiry?"    •    Scadenza offerte "+config.expiry.split("-").reverse().join("/"):""),24,804,9,navy,true);
+    text((index+1)+" / "+pages.length,571,804,9,orange,true,"right");
+    text("Gli importi riguardano le sole componenti indicate. Non rappresentano il costo complessivo della bolletta.",24,819,8);
+  });
+  return {pdf,filename:"Listini_"+pages.join("_")+"_"+month+".pdf"};
+}
+
+function CommercialCatalog({download}:{download:(doc:jsPDF,name:string)=>Promise<void>}){
+  const [config,setConfig]=useState<CatalogConfig>(catalogDefaults);
+  const [entries,setEntries]=useState<CatalogEntry[]>([]);
+  const [ready,setReady]=useState(false),[busy,setBusy]=useState(false);
+  const [message,setMessage]=useState("Caricamento listini…");
+  const [images,setImages]=useState<string[]>([]);
+  const read=async()=>{
+    const {data,error}=await supabase.from("app_settings").select("key,value_json")
+      .in("key",[catalogKey,"energyOffers","gasOffers","punPsvRows","offerVisibility"]);
+    if(error)throw error;
+    const map=Object.fromEntries((data||[]).map(r=>[r.key,r.value_json]));
+    if(![map.energyOffers,map.gasOffers,map.punPsvRows].every(Array.isArray))throw Error("Listini online non disponibili.");
+    const rows=catalogEntries(map.energyOffers,map.gasOffers,map.punPsvRows,{...DEFAULT_OFFER_VISIBILITY,...map.offerVisibility});
+    return {rows,saved:map[catalogKey]};
+  };
+  const load=async()=>{
+    try{
+      const {rows,saved}=await read();
+      setEntries(rows);setConfig({...catalogDefaults,...saved});setReady(true);setMessage("");
+    }catch(e:any){setMessage(e.message)}
+  };
+  useEffect(()=>{void load()},[]);
+  const patch=(next:Partial<CatalogConfig>)=>{setConfig(old=>({...old,...next}));setMessage("");setImages([])};
+  const chosen=(e:CatalogEntry)=>!config.hidden.includes(e.id);
+  const selected=entries.filter(chosen);
+  const toggle=(label:string,list:CatalogEntry[])=>{
+    const checked=list.filter(chosen).length;
+    return <label key={label} style={{display:"flex",alignItems:"center",gap:6,padding:"6px 4px",cursor:"pointer",fontSize:13}}>
+      <input type="checkbox" disabled={!list.length} checked={!!list.length&&checked===list.length}
+        ref={node=>{if(node)node.indeterminate=checked>0&&checked<list.length}}
+        onChange={event=>{
+          const ids=new Set(list.map(e=>e.id));
+          patch({hidden:event.target.checked?config.hidden.filter(id=>!ids.has(id)):Array.from(new Set([...config.hidden,...ids]))});
+        }}/>{label}
+    </label>
+  };
+  const run=async(mode:"save"|"preview"|"pdf")=>{
+    setBusy(true);setMessage("");
+    try{
+      if(mode==="save"){
+        await adminUpsertSettings([{key:catalogKey,value_json:config}]);
+        setMessage("Configurazione e note salvate su Supabase.");return;
+      }
+      const {rows}=await read();
+      setEntries(rows);
+      const pick=rows.filter(chosen);
+      if(JSON.stringify(pick)!==JSON.stringify(selected)){
+        setImages([]);setMessage("I listini sono cambiati. Controlla la selezione e riprova.");return;
+      }
+      const {pdf,filename}=catalogPdf(pick,config,mode==="preview");
+      if(mode==="pdf"){
+        const bridge=(window as any).AndroidFiles;
+        if(typeof bridge?.savePdf==="function") bridge.savePdf(pdf.output("datauristring").split(",")[1],filename);
+        else await download(pdf,filename);
+        return;
+      }
+      const lib=await import("pdfjs-dist");
+      const worker=await import("pdfjs-dist/build/pdf.worker.min.mjs?url");
+      lib.GlobalWorkerOptions.workerSrc=worker.default;
+      const doc=await lib.getDocument({data:new Uint8Array(pdf.output("arraybuffer")),useSystemFonts:true}).promise;
+      const previews:string[]=[];
+      try{
+        for(let i=1;i<=doc.numPages;i++){
+          const page=await doc.getPage(i),viewport=page.getViewport({scale:2});
+          const canvas=document.createElement("canvas");
+          canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height);
+          await page.render({canvasContext:canvas.getContext("2d")!,viewport}).promise;
+          previews.push(canvas.toDataURL("image/png"));
+        }
+      }finally{await doc.destroy()}
+      setImages(previews);
+    }catch(e:any){setMessage("Operazione non riuscita. "+(e.message||String(e)))}
+    finally{setBusy(false)}
+  };
+  const line:React.CSSProperties={display:"flex",flexWrap:"wrap",alignItems:"center",gap:10};
+  const btn:React.CSSProperties={border:0,borderRadius:9,padding:"12px 15px",background:"#142C4B",color:"white",fontWeight:750,cursor:"pointer"};
+  const grid:React.CSSProperties={display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,340px),1fr))",gap:12};
+  const actions=<div style={line}>
+    <button type="button" disabled={!selected.length||busy} style={btn} onClick={()=>void run("preview")}>ANTEPRIMA PDF</button>
+    <button type="button" disabled={!selected.length||busy} style={{...btn,background:"#AE460F"}} onClick={()=>void run("pdf")}>SCARICA PDF</button>
+    <button type="button" disabled={busy} style={{...btn,background:"#1064A4"}} onClick={()=>void run("save")}>SALVA CONFIGURAZIONE</button>
+  </div>;
+  return <section style={{background:"white",padding:16,borderRadius:14,color:"#142C4B",minWidth:0}}>
+    <h2 style={{marginTop:0}}>LISTINI COMMERCIALI</h2>
+    {!ready?<div>{message} <button type="button" onClick={()=>void load()}>Riprova</button></div>:
+    <fieldset disabled={busy} style={{border:0,padding:0,margin:0,minWidth:0}}>
+      <div style={line}>
+        <label>Mese listino <input type="month" value={config.month} onChange={e=>patch({month:e.target.value})}/></label>
+        <label>Scadenza offerte <input type="date" value={config.expiry} onChange={e=>patch({expiry:e.target.value})}/></label>
+      </div>
+      <p style={{fontSize:13}}>Lascia vuoto il mese per usare quello corrente. I prezzi sono quelli salvati online, anche se cambi l’intestazione.</p>
+      <div style={line}>{toggle("Tutte le offerte",entries)}
+        {[...catalogSegments,...catalogSources,...catalogTypes].map(label=>toggle(label,entries.filter(e=>[e.segment,e.source,e.kind].includes(label))))}
+      </div>
+      <details style={{margin:"12px 0"}}><summary style={{cursor:"pointer"}}>Colonne visibili</summary>
+        <div style={line}>{["Spread / prezzo","Maggiorazione / quota variabile","Totale","Commercializzazione","Consumo annuo"].map((name,i)=>
+          <label key={name}><input type="checkbox" checked={!config.columns.includes(i+1)} onChange={e=>patch({columns:e.target.checked?config.columns.filter(v=>v!==i+1):[...config.columns,i+1]})}/>{name}</label>)}</div>
+      </details>
+      <div style={grid}>{catalogSegments.map((segment,i)=><div key={segment} style={{border:"1px solid #DCE4EF",borderRadius:10,padding:12,minWidth:0}}>
+        <h3 style={{margin:"0 0 10px"}}>{segment}</h3>
+        {catalogSources.map(source=>{
+          const list=entries.filter(e=>e.segment===segment&&e.source===source);
+          return <div key={source}>
+            <div style={{background:source==="Luce"?"#A94410":"#123E69",color:"white",padding:4,borderRadius:6,fontWeight:800}}>{toggle(source.toUpperCase(),list)}</div>
+            {["Variabile","Fisso","Bilanciata"].map(kind=>{
+              const group=list.filter(e=>e.kind.startsWith(kind));
+              return group.length?<div key={kind} style={{margin:"8px 0 12px"}}><strong style={{fontSize:12}}>{kind}</strong>
+                <div style={{...line,gap:3}}>{group.map(e=>toggle(e.name+(e.missing?" (verifica prezzo)":""),[e]))}</div></div>:null;
+            })}
+          </div>
+        })}
+        <label>Note a fondo pagina · {segment}
+          <textarea rows={5} value={catalogPageNotes(config,selected,segment)} style={{width:"100%",boxSizing:"border-box",marginTop:6,padding:10,fontSize:14}} onChange={e=>patch({notes:config.notes.map((v,j)=>j===i?e.target.value:v)})}/>
+        </label>
+        <small>Massimo 4 righe nel PDF. Le note personalizzate rimangono invariate quando cambi le offerte.</small>
+        <button type="button" style={{...btn,marginTop:8,fontSize:12,padding:8}} onClick={()=>patch({notes:config.notes.map((v,j)=>j===i?catalogNotes:v)})}>Ripristina note automatiche</button>
+      </div>)}</div>
+      <p>{selected.length} offerte selezionate su {entries.length}</p>
+      {actions}
+      <p role="status">{busy?"Operazione in corso…":message}</p>
+    </fieldset>}
+    {images.length>0&&<div role="dialog" aria-modal="true" aria-label="Anteprima listino" style={{position:"fixed",inset:0,zIndex:99999,background:"#283647",overflow:"auto"}}>
+      <div style={{...line,position:"sticky",top:0,padding:10,background:"white"}}>
+        <button type="button" style={btn} onClick={()=>setImages([])}>CHIUDI</button>
+        <button type="button" style={btn} disabled={busy} onClick={()=>void run("pdf")}>SCARICA PDF</button>{message}
+      </div>
+      {images.map((src,i)=><img key={i} src={src} alt={"Listino pagina "+(i+1)} style={{display:"block",width:"100%",maxWidth:900,margin:"14px auto"}}/>)}
+    </div>}
+  </section>
+}
+
 export default function App() {
+  const [commercialOpen,setCommercialOpen]=useState(false);
   const baseBtn = {
     padding: "10px 14px",
     borderRadius: 8,
@@ -15899,11 +16178,11 @@ const renderAdminContent = () => {
           >
             {adminProfile?.role === "super_admin" && (
               <button
-                onClick={() => setTab("listini")}
+                onClick={() => {setCommercialOpen(false);setTab("listini")}}
                 style={{
                   ...baseBtn,
                   padding: "8px 13px",
-                  ...(tab === "listini"
+                  ...(tab === "listini" && !commercialOpen
                     ? activeBtn
                     : {}),
                 }}
@@ -15911,6 +16190,8 @@ const renderAdminContent = () => {
                 LISTINI
               </button>
             )}
+              {isSuperAdmin && <button type="button" onClick={()=>{setCommercialOpen(true);setTab("listini")}}
+                style={{...baseBtn,padding:"8px 13px",...(tab==="listini" && commercialOpen?activeBtn:{})}}>LISTINI COMMERCIALI</button>}
 
             {adminProfile?.role === "super_admin" && (
               <button
@@ -16201,7 +16482,8 @@ const renderAdminContent = () => {
         />
       )}
 
-      {tab === "listini" && (
+            {tab==="listini" && commercialOpen && isSuperAdmin && <CommercialCatalog download={savePunPsvPdf}/>}
+            {tab === "listini" && !commercialOpen && (
         <Listini
           energyOffers={energyOffers}
           setEnergyOffers={setEnergyOffers}
