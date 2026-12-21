@@ -466,6 +466,12 @@ function friendlyCustomerType(value: string, commodity: Commodity) {
 }
 
 function inferCommodity(sheetName: string, raw: Record<string, string>): Commodity {
+  // Mixed LUCE/GAS exports identify the commodity on each row.
+  // The explicit point type takes precedence over the worksheet title.
+  const pointType = normalize(findRawValue(raw, ["CD_TP_PUNTO", "CD TP PUNTO"]));
+  if (pointType === "EE") return "LUCE";
+  if (pointType === "GAS") return "GAS";
+
   const explicit = findRawValue(raw, aliasGroups.commodity);
   const probe = `${sheetName} ${explicit}`.toUpperCase();
   const rawKeys = Object.keys(raw).map(normalize);
