@@ -253,7 +253,7 @@ export default function Provvigioni({
   const bonusFissoLuceCard =
     commodity === "Energia" && bonusFissoLuce && hasRealConsumption && safeConsumption <= 10000
       ? {
-          title: "BONUS PREZZO FISSO LUCE",
+          title: "BONUS PREZZO FISSO LUCE DOMESTICO",
           gettone: 100,
           premioRid: 5,
           ricorrente: 2.5,
@@ -854,7 +854,7 @@ export default function Provvigioni({
                     checked={bonusFissoLuce}
                     onChange={(event) => setBonusFissoLuce(event.target.checked)}
                   />
-                  <span>Bonus prezzo fisso luce</span>
+                  <span>Bonus prezzo fisso luce DOMESTICO</span>
                 </label>
               </div>
             )}
