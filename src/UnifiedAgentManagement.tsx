@@ -67,6 +67,9 @@ type EditDraft = {
   showOnMap: boolean;
 };
 
+type PendingFlag = "provvigioniVisible" | "showOnMap" | "reportNotify";
+type PendingAgentFlags = Partial<Record<PendingFlag, boolean>>;
+
 type CreateSource = "login" | "email" | "map";
 
 type CreateDraft = EditDraft & {
@@ -229,21 +232,11 @@ export default function UnifiedAgentManagement({
   const [productionPermissions,setProductionPermissions]=useState<Record<string,boolean>>({});
   const [pendingProduction,setPendingProduction]=useState<Record<string,boolean>>({});
   const hasPendingProduction=Object.keys(pendingProduction).length>0;
+  const [pendingFlags,setPendingFlags]=useState<Record<string,PendingAgentFlags>>({});
   const loadProductionPermissions=async()=>{
     const token=await getAdminSessionToken();
     const {data,error}=await supabase.rpc("admin_agent_production_permissions",{p_session_token:token});
     if(!error)setProductionPermissions(data||{});
-  };
-  const toggleProduction=async(agentId:number,enabled:boolean)=>{
-    try{
-      setBusy(true);
-      const token=await getAdminSessionToken();
-      const {error}=await supabase.rpc("admin_agent_production_permission",{p_session_token:token,p_agent_id:agentId,p_enabled:enabled});
-      if(error)throw error;
-      setProductionPermissions(v=>({...v,[agentId]:enabled}));
-      setNotice("PRODUZ "+(enabled?"attivato":"disattivato")+" per l'agente selezionato.");
-    }catch(error:any){setNotice("Errore PRODUZ: "+(error?.message||error));}
-    finally{setBusy(false);}
   };
   const [admins, setAdmins] = useState<any[]>([]);
   const [recipients, setRecipients] = useState<EmailRecipient[]>([]);
@@ -264,7 +257,8 @@ export default function UnifiedAgentManagement({
   const [expandedId, setExpandedId] = useState<number | null>(null);
   const [draft, setDraft] = useState<EditDraft | null>(null);
   const [savedDraftSnapshot,setSavedDraftSnapshot]=useState("");
-  const hasUnsavedChanges=Boolean((draft&&savedDraftSnapshot&&JSON.stringify(draft)!==savedDraftSnapshot)||hasPendingProduction);
+  const hasDirtyDraft=Boolean(draft&&savedDraftSnapshot&&JSON.stringify(draft)!==savedDraftSnapshot);
+  const hasUnsavedChanges=hasDirtyDraft||hasPendingProduction||Object.keys(pendingFlags).length>0;
   useEffect(()=>{const handler=(event:BeforeUnloadEvent)=>{if(hasUnsavedChanges){event.preventDefault();event.returnValue="";}};window.addEventListener("beforeunload",handler);return()=>window.removeEventListener("beforeunload",handler);},[hasUnsavedChanges]);
   const [createOpen, setCreateOpen] = useState(false);
   const [createSource, setCreateSource] =
@@ -465,6 +459,7 @@ export default function UnifiedAgentManagement({
     insertEmailMatching?: boolean;
     insertActiveAgent?: boolean;
   }) => {
+    if(hasDirtyDraft||busy){setNotice("Conferma prima con SALVA MODIFICHE in alto.");return;}
     const rawFullName = String(
       prefill.fullName ||
         `${prefill.firstName || ""} ${prefill.lastName || ""}`
@@ -677,7 +672,7 @@ export default function UnifiedAgentManagement({
     return map;
   }, [macroareas]);
 
-  const rows = useMemo(
+  const allRows = useMemo(
     () =>
       loginAgents
         .map((agent) => {
@@ -695,7 +690,19 @@ export default function UnifiedAgentManagement({
 
           return { agent, fullName, email, recruiting };
         })
-        .filter((row) => {
+        .sort((a, b) =>
+          a.fullName.localeCompare(b.fullName, "it", {
+            sensitivity: "base",
+          })
+        ),
+    [
+      loginAgents,
+      emailByAgentId,
+      emailByName,
+      recruitingByName,
+    ]
+  );
+  const rows=useMemo(()=>allRows.filter((row) => {
           const needle = search.trim().toLocaleLowerCase("it");
           if (!needle) return true;
           return [
@@ -713,20 +720,7 @@ export default function UnifiedAgentManagement({
                 .toLocaleLowerCase("it")
                 .includes(needle)
             );
-        })
-        .sort((a, b) =>
-          a.fullName.localeCompare(b.fullName, "it", {
-            sensitivity: "base",
-          })
-        ),
-    [
-      loginAgents,
-      emailByAgentId,
-      emailByName,
-      recruitingByName,
-      search,
-    ]
-  );
+        }),[allRows,search]);
 
   useEffect(() => {
     if (loading) return;
@@ -796,7 +790,7 @@ export default function UnifiedAgentManagement({
       setCreateOpen(false);
       setExpandedId(agentId);
       setEditDmCustomOpen(false);
-      setDraft({
+      const nextDraft:EditDraft={
         nome: String(login.nome||"").toUpperCase(),
         cognome: String(login.cognome||"").toUpperCase(),
         username: login.username || "",
@@ -817,7 +811,10 @@ export default function UnifiedAgentManagement({
           recruiting?.latitude !== undefined &&
           recruiting?.longitude !== null &&
           recruiting?.longitude !== undefined,
-      });
+      };
+      const stagedDraft={...nextDraft,...pendingFlags[String(agentId)]};
+      setDraft(stagedDraft);
+      setSavedDraftSnapshot(JSON.stringify(stagedDraft));
 
       window.setTimeout(() => {
         document
@@ -1131,6 +1128,7 @@ export default function UnifiedAgentManagement({
     item: (typeof branchDiscrepancies)[number],
     preferred?: "login" | "email" | "map"
   ) => {
+    if(hasDirtyDraft||busy){setNotice("Conferma prima con SALVA MODIFICHE in alto.");return;}
     const target = preferred || item.missing[0];
 
     if (item.login) {
@@ -1139,7 +1137,7 @@ export default function UnifiedAgentManagement({
       setCreateOpen(false);
       setExpandedId(id);
       setEditDmCustomOpen(false);
-      setDraft({
+      const nextDraft:EditDraft={
         nome: String(item.login.nome||"").toUpperCase(),
         cognome: String(item.login.cognome||"").toUpperCase(),
         username: item.login.username || "",
@@ -1160,7 +1158,10 @@ export default function UnifiedAgentManagement({
           item.recruiting?.latitude !== undefined &&
           item.recruiting?.longitude !== null &&
           item.recruiting?.longitude !== undefined,
-      });
+      };
+      const stagedDraft={...nextDraft,...pendingFlags[String(id)]};
+      setDraft(stagedDraft);
+      setSavedDraftSnapshot(JSON.stringify(stagedDraft));
 
       window.setTimeout(() => {
         const section = document.querySelector(
@@ -1211,9 +1212,10 @@ export default function UnifiedAgentManagement({
     if (!id) return;
 
     if (busy) return;
-    if (hasUnsavedChanges) {
-      if (!window.confirm("Hai modifiche non salvate. Vuoi salvarle prima di chiudere? OK = salva, Annulla = resta nella scheda.")) return;
-      if (!(await saveAllChanges())) return;
+    if(hasDirtyDraft){
+      setNotice("Conferma prima con SALVA MODIFICHE in alto.");
+      document.getElementById("uam-save-modifications")?.scrollIntoView({behavior:"smooth",block:"center"});
+      return;
     }
     if (expandedId === id) {
       setSavedDraftSnapshot("");
@@ -1245,107 +1247,76 @@ export default function UnifiedAgentManagement({
         row.recruiting?.longitude !== null &&
         row.recruiting?.longitude !== undefined,
     };
-    setDraft(nextDraft);
-    setSavedDraftSnapshot(JSON.stringify(nextDraft));
+    const stagedDraft={...nextDraft,...pendingFlags[String(id)]};
+    setDraft(stagedDraft);
+    setSavedDraftSnapshot(JSON.stringify(stagedDraft));
   };
 
-  const toggleProvvigioniVisibility = async (
-    row: (typeof rows)[number], enabled: boolean
-  ) => {
-    const id = Number(row.agent.id);
-    if (busy || !id || adminProfile?.role !== "super_admin") return;
-    setBusy(true);
-    setNotice("");
-    try {
-      await adminAgentSetProvvigioniVisibility(id, enabled);
-      setLoginAgents(current => current.map(agent =>
-        Number(agent.id) === id ? { ...agent, provvigioni_visible: enabled } : agent
-      ));
-      if (expandedId === id) {
-        setDraft(current => current ? { ...current, provvigioniVisible: enabled } : current);
-        setSavedDraftSnapshot(current => current
-          ? JSON.stringify({ ...JSON.parse(current), provvigioniVisible: enabled })
-          : current);
-      }
-      setNotice(row.fullName.toUpperCase() + ": accesso PROVVIGIONI " +
-        (enabled ? "attivato" : "disattivato") + ". Modifica salvata.");
-    } catch (error: any) {
-      setNotice("Errore PROVVIGIONI: " + (error?.message || error));
-    } finally {
-      setBusy(false);
+  const persistedFlag=(row:(typeof allRows)[number],flag:PendingFlag):boolean =>
+    flag==="provvigioniVisible" ? row.agent.provvigioni_visible===true :
+    flag==="reportNotify" ? row.email?.report_notify===true :
+    row.recruiting?.latitude!=null && row.recruiting?.longitude!=null;
+
+  const flagValue=(row:(typeof allRows)[number],flag:PendingFlag):boolean =>
+    pendingFlags[String(row.agent.id)]?.[flag] ?? persistedFlag(row,flag);
+
+  const stageFlag=(row:(typeof allRows)[number],flag:PendingFlag,enabled:boolean)=>{
+    if(busy||!row.agent.id||(flag==="provvigioniVisible"&&adminProfile?.role!=="super_admin"))return;
+    const id=String(row.agent.id);
+    setPendingFlags(current=>{
+      const next={...current},entry={...next[id]};
+      if(enabled===persistedFlag(row,flag))delete entry[flag];else entry[flag]=enabled;
+      if(Object.keys(entry).length)next[id]=entry;else delete next[id];
+      return next;
+    });
+    if(expandedId===Number(id)){
+      setDraft(current=>current?{...current,[flag]:enabled}:current);
+      setSavedDraftSnapshot(current=>current?JSON.stringify({...JSON.parse(current),[flag]:enabled}):current);
     }
   };
 
-  const toggleMapVisibility = async (
-    row: (typeof rows)[number],
-    enabled: boolean
-  ) => {
-    if (busy || !ctx) return;
-    if (!row.recruiting?.id || (enabled && !row.recruiting.zone.trim())) {
-      setNotice(
-        `${row.fullName.toUpperCase()}: apri la scheda e inserisci una zona prima di attivare MAPPA.`
-      );
-      if (enabled) openRow(row);
-      return;
-    }
+  const clearPendingFlag=(id:string,flag:PendingFlag)=>{
+    setPendingFlags(current=>{
+      const next={...current},entry={...next[id]};
+      delete entry[flag];
+      if(Object.keys(entry).length)next[id]=entry;else delete next[id];
+      return next;
+    });
+  };
 
-    setBusy(true);
-    setNotice("");
-    try {
-      let latitude: number | null = null;
-      let longitude: number | null = null;
-      if (enabled) {
-        const geo = await geocodeItalianZone(row.recruiting.zone.trim());
-        if (
-          geo.latitude === null ||
-          geo.longitude === null ||
-          !Number.isFinite(geo.latitude) ||
-          !Number.isFinite(geo.longitude)
-        ) {
-          throw new Error("Impossibile individuare la zona sulla mappa. Verifica la città nella scheda agente.");
-        }
-        latitude = geo.latitude;
-        longitude = geo.longitude;
+  const persistFlag=async(row:(typeof allRows)[number],flag:PendingFlag,enabled:boolean)=>{
+    const id=Number(row.agent.id);
+    if(flag==="provvigioniVisible"){
+      if(adminProfile?.role!=="super_admin")throw new Error("Non autorizzato a modificare PROVVIGIONI.");
+      await adminAgentSetProvvigioniVisibility(id,enabled);
+      setLoginAgents(current=>current.map(agent=>Number(agent.id)===id?{...agent,provvigioni_visible:enabled}:agent));
+    }else if(flag==="reportNotify"){
+      const current=await loadEmailRecipients();
+      let index=current.findIndex(item=>Number(item.agent_id||0)===id);
+      if(index<0)index=current.findIndex(item=>normalizeName(item.agenzia)===normalizeName(row.fullName));
+      if(index>=0)current[index]={...current[index],report_notify:enabled};
+      else if(enabled)current.push({agenzia:row.fullName,email:row.email?.email||"",allegato:row.email?.allegato||"",dm:row.email?.dm||"",report_notify:true,agent_id:id});
+      await saveEmailRecipients(current);
+      setRecipients(current);
+    }else{
+      if(!ctx||!row.recruiting?.id)throw new Error(row.fullName+": configura prima la zona.");
+      let latitude:number|null=null,longitude:number|null=null;
+      if(enabled){
+        if(!row.recruiting.zone.trim())throw new Error(row.fullName+": inserisci una zona prima di attivare MAPPA.");
+        const geo=await geocodeItalianZone(row.recruiting.zone.trim());
+        if(geo.latitude===null||geo.longitude===null||!Number.isFinite(geo.latitude)||!Number.isFinite(geo.longitude))throw new Error(row.fullName+": zona non individuata.");
+        latitude=geo.latitude;longitude=geo.longitude;
       }
-      const { data: updatedMapRecord, error } = await ctx.client
-        .from("recruiting_active_agents")
-        .update({
-          latitude,
-          longitude,
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", row.recruiting.id)
-        .eq("owner_key", ctx.ownerKey)
-        .select("id")
-        .maybeSingle();
-      if (error) throw error;
-      if (!updatedMapRecord) {
-        throw new Error("Agente non aggiornato sulla mappa. Ricarica i dati e riprova.");
-      }
-      setRecruitingAgents((current) =>
-        current.map((item) =>
-          item.id === row.recruiting?.id
-            ? { ...item, latitude, longitude }
-            : item
-        )
-      );
-      if (expandedId === Number(row.agent.id)) {
-        setDraft((current) => current ? { ...current, showOnMap: enabled } : current);
-      }
-      setNotice(
-        `${row.fullName.toUpperCase()}: ${enabled ? "VISIBILE" : "NON VISIBILE"} SULLA MAPPA. Modifica salvata.`
-      );
-    } catch (error: any) {
-      setNotice("Errore MAPPA: " + (error?.message || error));
-    } finally {
-      setBusy(false);
+      const {data,error}=await ctx.client.from("recruiting_active_agents").update({latitude,longitude,updated_at:new Date().toISOString()}).eq("id",row.recruiting.id).eq("owner_key",ctx.ownerKey).select("id").maybeSingle();
+      if(error)throw error;
+      if(!data)throw new Error(row.fullName+": agente non aggiornato sulla mappa.");
+      setRecruitingAgents(current=>current.map(item=>item.id===row.recruiting?.id?{...item,latitude,longitude}:item));
     }
   };
 
   const savePendingProduction=async()=>{
     const pending=Object.entries(pendingProduction);
     if(!pending.length)return true;
-    setBusy(true);
     try{
       const token=await getAdminSessionToken();
       for(const [id,enabled] of pending){
@@ -1357,20 +1328,40 @@ export default function UnifiedAgentManagement({
       setNotice("Permessi Produzione salvati.");
       return true;
     }catch(error:any){setNotice("Errore salvataggio Produzione: "+(error?.message||error));return false;}
-    finally{setBusy(false);}
   };
   const saveAllChanges=async()=>{
-    if(draft&&savedDraftSnapshot&&JSON.stringify(draft)!==savedDraftSnapshot){
-      const row=rows.find(item=>Number(item.agent.id)===expandedId);
-      if(!row||!(await saveRow(row)))return false;
-    }
-    if(hasPendingProduction&&!(await savePendingProduction()))return false;
-    return true;
+    if(busy||!hasUnsavedChanges)return false;
+    setBusy(true);
+    setNotice("");
+    try{
+      let savedDraftId:string|null=null;
+      if(hasDirtyDraft){
+        const row=allRows.find(item=>Number(item.agent.id)===expandedId);
+        if(!row||!(await saveRow(row)))return false;
+        savedDraftId=String(row.agent.id);
+        setPendingFlags(current=>{const next={...current};delete next[String(savedDraftId)];return next;});
+      }
+      for(const [id,flags] of Object.entries(pendingFlags)){
+        if(id===savedDraftId)continue;
+        const row=allRows.find(item=>String(item.agent.id)===id);
+        if(!row)throw new Error("Agente "+id+" non trovato. Ricarica l'anagrafica.");
+        for(const [key,enabled] of Object.entries(flags)){
+          const flag=key as PendingFlag;
+          if(typeof enabled!=="boolean")continue;
+          await persistFlag(row,flag,enabled);
+          clearPendingFlag(id,flag);
+        }
+      }
+      if(hasPendingProduction&&!(await savePendingProduction()))return false;
+      setNotice("Modifiche salvate.");
+      return true;
+    }catch(error:any){
+      setNotice("Errore nel salvataggio: "+(error?.message||error)+". Le modifiche non salvate restano in attesa.");
+      return false;
+    }finally{setBusy(false);}
   };
   const saveRow = async (row: (typeof rows)[number]) => {
     if (!draft || !row.agent.id) return false;
-
-    setBusy(true);
     setNotice("");
 
     try {
@@ -1379,7 +1370,7 @@ export default function UnifiedAgentManagement({
       const cognome=draft.cognome.trim().toUpperCase();
       if(!nome||!cognome)throw new Error("Nome e cognome obbligatori");
       const canonicalName=`${nome} ${cognome}`;
-      if(rows.some(item=>Number(item.agent.id)!==agentId&&normalizeName(item.fullName)===normalizeName(canonicalName)))throw new Error("Esiste già un agente con questo nominativo");
+      if(allRows.some(item=>Number(item.agent.id)!==agentId&&normalizeName(item.fullName)===normalizeName(canonicalName)))throw new Error("Esiste già un agente con questo nominativo");
 
       await adminAgentUpdate({
         id: agentId,
@@ -1396,7 +1387,7 @@ export default function UnifiedAgentManagement({
       });
 
       if (
-        draft.provvigioniVisible !==
+        adminProfile?.role === "super_admin" && draft.provvigioniVisible !==
         Boolean(row.agent.provvigioni_visible)
       ) {
         await adminAgentSetProvvigioniVisibility(
@@ -1557,12 +1548,11 @@ export default function UnifiedAgentManagement({
         "Errore nel salvataggio: " + (error?.message || error)
       );
       return false;
-    } finally {
-      setBusy(false);
     }
   };
 
   const createAgent = async () => {
+    if(hasUnsavedChanges||busy){setNotice("Conferma prima le modifiche in attesa con SALVA MODIFICHE.");return;}
     const nome = createDraft.nome.trim().toLocaleUpperCase("it");
     const cognome = createDraft.cognome.trim().toLocaleUpperCase("it");
     const username = createDraft.username.trim();
@@ -2286,6 +2276,7 @@ export default function UnifiedAgentManagement({
   );
 
   const removeFromZones = async (row: (typeof rows)[number]) => {
+    if(hasUnsavedChanges||busy){setNotice("Conferma prima le modifiche in attesa con SALVA MODIFICHE.");return;}
     if (!ctx || !row.recruiting?.id) return;
 
     const ok = window.confirm(
@@ -2321,6 +2312,7 @@ export default function UnifiedAgentManagement({
   };
 
   const deleteLoginAccount = async (row: (typeof rows)[number]) => {
+    if(hasUnsavedChanges||busy){setNotice("Conferma prima le modifiche in attesa con SALVA MODIFICHE.");return;}
     const agentId = Number(row.agent.id);
     if (!agentId) return;
 
@@ -2392,7 +2384,7 @@ export default function UnifiedAgentManagement({
           </div>
           <div style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap"}}>
           {hasUnsavedChanges&&<strong style={{color:"#b45309",fontSize:12}}>● MODIFICHE NON SALVATE</strong>}
-          <button type="button" disabled={busy} onClick={()=>void saveRow(row)} style={{...buttonStyle,background:"#16a34a",color:"white",fontWeight:900}}>{busy?"SALVATAGGIO...":"💾 SALVA"}</button>
+          <button type="button" disabled={busy} onClick={()=>document.getElementById("uam-save-modifications")?.scrollIntoView({behavior:"smooth",block:"center"})} style={{...buttonStyle,background:"#16a34a",color:"white",fontWeight:900}}>VAI A SALVA MODIFICHE</button>
           <button
             type="button"
             onClick={() => openRow(row)}
@@ -2472,7 +2464,7 @@ export default function UnifiedAgentManagement({
                   type="checkbox"
                   checked={draft.provvigioniVisible}
                   disabled={busy}
-                  onChange={(e) => setDraft({ ...draft, provvigioniVisible: e.target.checked })}
+                  onChange={(e) => stageFlag(row,"provvigioniVisible",e.target.checked)}
                 />
                 ACCESSO PROVVIGIONI
               </label>
@@ -2561,7 +2553,7 @@ export default function UnifiedAgentManagement({
             <input
               type="checkbox"
               checked={draft.reportNotify}
-              onChange={(e) => setDraft({ ...draft, reportNotify: e.target.checked })}
+              disabled={busy} onChange={(e) => stageFlag(row,"reportNotify",e.target.checked)}
             />
             REPORT ATTIVO
           </label>
@@ -2617,7 +2609,7 @@ export default function UnifiedAgentManagement({
               <input
                 type="checkbox"
                 checked={draft.showOnMap}
-                onChange={(e) => setDraft({ ...draft, showOnMap: e.target.checked })}
+                disabled={busy} onChange={(e) => stageFlag(row,"showOnMap",e.target.checked)}
                 style={{ width: 18, height: 18 }}
               />
               {draft.showOnMap ? "MOSTRA IN MAPPA" : "NON MOSTRARE IN MAPPA"}
@@ -2664,7 +2656,7 @@ export default function UnifiedAgentManagement({
           <button
             type="button"
             disabled={busy}
-            onClick={() => void saveRow(row)}
+            onClick={()=>document.getElementById("uam-save-modifications")?.scrollIntoView({behavior:"smooth",block:"center"})}
             style={{
               ...buttonStyle,
               width: "min(260px,100%)",
@@ -2673,7 +2665,7 @@ export default function UnifiedAgentManagement({
               fontSize: 15,
             }}
           >
-            {busy ? "SALVATAGGIO..." : "SALVA TUTTO"}
+            VAI A SALVA MODIFICHE
           </button>
         </div>
       </div>
@@ -2689,13 +2681,13 @@ export default function UnifiedAgentManagement({
       case "PASSWORD":return row.agent.password?"PRESENTE":row.agent.password_configured!==false?"DA RIPRISTINARE":"ASSENTE";
       case "ADMIN":return (admin?(String(`${admin.nome||""} ${admin.cognome||""}`).trim()||admin.username||"-"):row.agent.owner_admin_id?`ID ${row.agent.owner_admin_id}`:"-").toUpperCase();
       case "EMAIL":return (row.email?.email||"-").toLowerCase();
-      case "REPORT":return row.email?.report_notify?"SI":"NO";
+      case "REPORT":return flagValue(row,"reportNotify")?"SI":"NO";
       case "SCHEDA PRODUZ. AGENTE":return (pendingProduction[id]??Boolean(productionPermissions[id]))?"SI":"NO";
       case "CELLULARE":return row.recruiting?.phone||"-";
       case "ZONA":return (row.recruiting?.zone||"-").toUpperCase();
       case "DM":return (row.recruiting?.dm_reference||row.email?.dm||"-").toLowerCase();
-      case "PROVV.":return row.agent.provvigioni_visible?"SI":"NO";
-      case "MAPPA":return row.recruiting?.latitude!=null&&row.recruiting?.longitude!=null?"SI":"NO";
+      case "PROVV.":return flagValue(row,"provvigioniVisible")?"SI":"NO";
+      case "MAPPA":return flagValue(row,"showOnMap")?"SI":"NO";
       case "STATO":return row.email?"EMAIL ABBINATA":"EMAIL NON ABBINATA";
       default:return "-";
     }
@@ -2836,7 +2828,7 @@ export default function UnifiedAgentManagement({
 
           <div style={{display:"flex",alignItems:"center",gap:10,flexWrap:"wrap",marginLeft:"auto"}}>
             {hasUnsavedChanges&&<strong style={{color:"#b45309",fontSize:12}}>● MODIFICHE NON SALVATE</strong>}
-            <button type="button" disabled={busy||!hasUnsavedChanges} onClick={()=>void saveAllChanges()} style={{...buttonStyle,background:hasUnsavedChanges?"#16a34a":"#94a3b8",color:"white",fontSize:16,fontWeight:950,padding:"13px 24px",boxShadow:hasUnsavedChanges?"0 3px 12px #16a34a66":"none",cursor:hasUnsavedChanges?"pointer":"not-allowed",opacity:1}}>{busy?"SALVATAGGIO...":"💾 SALVA MODIFICHE"}</button>
+            <button id="uam-save-modifications" type="button" disabled={busy||!hasUnsavedChanges} onClick={()=>void saveAllChanges()} style={{...buttonStyle,background:hasUnsavedChanges?"#16a34a":"#94a3b8",color:"white",fontSize:16,fontWeight:950,padding:"13px 24px",boxShadow:hasUnsavedChanges?"0 3px 12px #16a34a66":"none",cursor:hasUnsavedChanges?"pointer":"not-allowed",opacity:1}}>{busy?"SALVATAGGIO...":"💾 SALVA MODIFICHE"}</button>
           </div>
 
           <div style={{ flex: "1 1 100%" }}>
@@ -2863,6 +2855,7 @@ export default function UnifiedAgentManagement({
           />
           <button
             type="button"
+            disabled={busy}
             onClick={() => void loadAll()}
             style={{
               ...buttonStyle,
@@ -3528,7 +3521,7 @@ export default function UnifiedAgentManagement({
                         {row.email?.email || "-"}
                       </td>
                       <td style={{ padding: "10px 9px", borderBottom: "1px solid #f1f5f9", textAlign: "center" }}>
-                        {row.email?.report_notify ? "✅" : "—"}
+                        <input type="checkbox" aria-label={"Report "+row.fullName} checked={flagValue(row,"reportNotify")} disabled={busy} onClick={e=>e.stopPropagation()} onChange={e=>{e.stopPropagation();stageFlag(row,"reportNotify",e.target.checked);}} style={{width:18,height:18,accentColor:"#16a34a",cursor:"pointer"}} />
                       </td>
                       <td style={{padding:"10px 9px",textAlign:"center",borderBottom:"1px solid #f1f5f9"}}>
                         <input type="checkbox" aria-label={"SCHEDA PRODUZ. AGENTE "+row.fullName} title="Abilita la scheda PRODUZIONE" checked={pendingProduction[String(id)]??Boolean(productionPermissions[String(id)])} disabled={busy} onClick={e=>e.stopPropagation()} onChange={e=>{e.stopPropagation();const enabled=e.target.checked;setPendingProduction(v=>{const next={...v};if(enabled===Boolean(productionPermissions[String(id)]))delete next[String(id)];else next[String(id)]=enabled;return next;});}} style={{width:18,height:18,cursor:"pointer"}} />
@@ -3547,13 +3540,13 @@ export default function UnifiedAgentManagement({
                           <input
                             type="checkbox"
                             aria-label={"Accesso provvigioni " + row.fullName}
-                            title="Abilita o disabilita PROVVIGIONI (salvataggio immediato)"
-                            checked={row.agent.provvigioni_visible === true}
+                            title="Abilita o disabilita PROVVIGIONI; conferma con SALVA MODIFICHE"
+                            checked={flagValue(row,"provvigioniVisible")}
                             disabled={busy}
                             onClick={event => event.stopPropagation()}
                             onChange={event => {
                               event.stopPropagation();
-                              void toggleProvvigioniVisibility(row, event.target.checked);
+                              stageFlag(row,"provvigioniVisible",event.target.checked);
                             }}
                             style={{ width: 18, height: 18, cursor: "pointer", accentColor: "#16a34a" }}
                           />
@@ -3570,17 +3563,14 @@ export default function UnifiedAgentManagement({
                           type="checkbox"
                           aria-label={`Mostra ${row.fullName.toUpperCase()} sulla mappa`}
                           title={row.recruiting?.id && row.recruiting?.zone
-                            ? "Selezionato: visibile sulla mappa. Modifica e salvataggio immediati."
+                            ? "Visibilità mappa: conferma con SALVA MODIFICHE."
                             : "Configura prima la zona nella scheda agente"}
-                          checked={
-                            row.recruiting?.latitude != null &&
-                            row.recruiting?.longitude != null
-                          }
+                          checked={flagValue(row,"showOnMap")}
                           disabled={busy || !ctx || !row.recruiting?.id || (row.recruiting?.latitude == null && !row.recruiting?.zone)}
                           onClick={(event) => event.stopPropagation()}
                           onChange={(event) => {
                             event.stopPropagation();
-                            void toggleMapVisibility(row, event.target.checked);
+                            stageFlag(row,"showOnMap",event.target.checked);
                           }}
                           style={{ width: 17, height: 17, cursor: "pointer", accentColor: "#16a34a" }}
                         />
@@ -3771,7 +3761,7 @@ export default function UnifiedAgentManagement({
                   <div><strong>Cellulare:</strong> {row.recruiting?.phone || "—"}</div>
                   <div><strong>Zona:</strong> {row.recruiting?.zone || "—"}</div>
                   <div><strong>DM:</strong> {dm || "—"}</div>
-                  <div><strong>Report:</strong> {row.email?.report_notify ? "ATTIVO" : "NON ATTIVO"}</div>
+                  <div><strong>Report:</strong> {flagValue(row,"reportNotify") ? "ATTIVO" : "NON ATTIVO"}</div>
 
                 </div>
               </button>
@@ -3779,14 +3769,22 @@ export default function UnifiedAgentManagement({
                   {adminProfile?.role === "super_admin" && (
                      <label style={{ display: "flex", alignItems: "center", gap: 9, fontWeight: 800, marginBottom: 8 }}>
                        <strong>PROVVIGIONI:</strong>
-                       <input type="checkbox" checked={row.agent.provvigioni_visible === true}
+                       <input type="checkbox" checked={flagValue(row,"provvigioniVisible")}
                          disabled={busy}
                          aria-label={"Accesso provvigioni " + row.fullName}
                          onClick={event => event.stopPropagation()}
-                         onChange={event => { event.stopPropagation(); void toggleProvvigioniVisibility(row, event.target.checked); }}
+                         onChange={event => { event.stopPropagation(); stageFlag(row,"provvigioniVisible",event.target.checked); }}
                          style={{ width: 18, height: 18, accentColor: "#16a34a" }} />
                      </label>
                    )}
+                   <label style={{display:"flex",alignItems:"center",gap:9,fontWeight:800,marginBottom:8}}>
+                     REPORT:
+                     <input type="checkbox" checked={flagValue(row,"reportNotify")} disabled={busy} aria-label={"Report "+row.fullName} onChange={e=>stageFlag(row,"reportNotify",e.target.checked)} style={{width:18,height:18,accentColor:"#16a34a"}}/>
+                   </label>
+                   <label style={{display:"flex",alignItems:"center",gap:9,fontWeight:800,marginBottom:8}}>
+                     SCHEDA PRODUZ. AGENTE:
+                     <input type="checkbox" checked={pendingProduction[String(id)]??Boolean(productionPermissions[String(id)])} disabled={busy} onChange={e=>{const enabled=e.target.checked;setPendingProduction(v=>{const next={...v};if(enabled===Boolean(productionPermissions[String(id)]))delete next[String(id)];else next[String(id)]=enabled;return next;});}} style={{width:18,height:18,accentColor:"#16a34a"}}/>
+                   </label>
                    <label
                     style={{ display: "flex", alignItems: "center", gap: 9, fontWeight: 800 }}
                     onClick={(event) => event.stopPropagation()}
@@ -3794,18 +3792,17 @@ export default function UnifiedAgentManagement({
                     <strong>MAPPA:</strong>
                     <input
                       type="checkbox"
-                      checked={row.recruiting?.latitude != null && row.recruiting?.longitude != null}
+                      checked={flagValue(row,"showOnMap")}
                       disabled={busy || !ctx || !row.recruiting?.id || (row.recruiting?.latitude == null && !row.recruiting?.zone)}
                       onClick={(event) => event.stopPropagation()}
                       onChange={(event) => {
                         event.stopPropagation();
-                        void toggleMapVisibility(row, event.target.checked);
+                        stageFlag(row,"showOnMap",event.target.checked);
                       }}
                       aria-label={`Mostra ${row.fullName.toUpperCase()} sulla mappa`}
                       style={{ width: 18, height: 18, accentColor: "#16a34a" }}
                     />
-                    {row.recruiting?.latitude != null && row.recruiting?.longitude != null
-                      ? "VISIBILE"
+                    {flagValue(row,"showOnMap") ? "VISIBILE"
                       : "NON VISIBILE"}
                   </label>
               </div>
