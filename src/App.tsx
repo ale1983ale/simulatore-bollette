@@ -15679,10 +15679,11 @@ useEffect(() => {
     : adminSectionMeta[tab];
   const isAdminTab = adminTabs.includes(tab);
   const isSuperAdmin = adminProfile?.role === "super_admin";
+  const showAgentProvvigioni = !adminSession && agentSession?.provvigioni_visible === true;
   const canUseProvvigioni =
     isSuperAdmin ||
     (Boolean(adminSession) && getAdminDashboardPermissions(adminProfile).has("provvigioni")) ||
-    Boolean(agentSession?.provvigioni_visible);
+    showAgentProvvigioni;
   const hasFullAdminAccess =
     isSuperAdmin ||
     (!Array.isArray(adminProfile?.dashboard_tabs) &&
@@ -17100,7 +17101,7 @@ if (hasAgentResetLink || (!agentSession && !adminSession)) {
         }}
       >
         <div
-          className="ge-main-nav__primary"
+          className={`ge-main-nav__primary${showAgentProvvigioni && agentProductionAllowed ? " ge-main-nav__primary--eight" : ""}`}
           style={{
             display: "flex",
             gap: 6,
@@ -17196,6 +17197,20 @@ if (hasAgentResetLink || (!agentSession && !adminSession)) {
             <span className="ge-main-nav__label-desktop">ARCHIVIO</span>
             <span className="ge-main-nav__label-mobile">ARCH.</span>
           </button>
+          )}
+
+          {showAgentProvvigioni && (
+            <button
+              type="button"
+              className="ge-main-nav__provvigioni"
+              aria-label="Provvigioni"
+              title="Calcolo provvigioni"
+              onClick={() => navigateTo("provvigioni")}
+              style={{ ...mainNavBtn, ...(tab === "provvigioni" ? activeBtn : {}) }}
+            >
+              <span className="ge-main-nav__label-desktop">PROVVIGIONI</span>
+              <span className="ge-main-nav__label-mobile">PROVV.</span>
+            </button>
           )}
 
         </div>

@@ -1531,3 +1531,13 @@ table {
     box-sizing:border-box !important;
   }
 }
+
+/* Eight agent navigation tabs fit in two rows on narrow mobile screens. */
+@media (max-width: 620px) {
+  .ge-main-nav__primary--eight > button:nth-child(n+5) { grid-column: span 3; }
+  .ge-main-nav__primary--eight > button:nth-child(n+5) .ge-main-nav__label-desktop { display: none !important; }
+  .ge-main-nav__primary--eight > button:nth-child(n+5) .ge-main-nav__label-mobile { display: inline !important; }
+  .ge-main-nav__primary > button.ge-main-nav__provvigioni::before { content: "💰 "; }
+  .ge-main-nav__primary .ge-main-nav__provvigioni .ge-main-nav__label-desktop { display: none !important; }
+  .ge-main-nav__primary .ge-main-nav__provvigioni .ge-main-nav__label-mobile { display: inline !important; }
+}
