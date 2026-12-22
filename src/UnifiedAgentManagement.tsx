@@ -1249,6 +1249,33 @@ export default function UnifiedAgentManagement({
     setSavedDraftSnapshot(JSON.stringify(nextDraft));
   };
 
+  const toggleProvvigioniVisibility = async (
+    row: (typeof rows)[number], enabled: boolean
+  ) => {
+    const id = Number(row.agent.id);
+    if (busy || !id || adminProfile?.role !== "super_admin") return;
+    setBusy(true);
+    setNotice("");
+    try {
+      await adminAgentSetProvvigioniVisibility(id, enabled);
+      setLoginAgents(current => current.map(agent =>
+        Number(agent.id) === id ? { ...agent, provvigioni_visible: enabled } : agent
+      ));
+      if (expandedId === id) {
+        setDraft(current => current ? { ...current, provvigioniVisible: enabled } : current);
+        setSavedDraftSnapshot(current => current
+          ? JSON.stringify({ ...JSON.parse(current), provvigioniVisible: enabled })
+          : current);
+      }
+      setNotice(row.fullName.toUpperCase() + ": accesso PROVVIGIONI " +
+        (enabled ? "attivato" : "disattivato") + ". Modifica salvata.");
+    } catch (error: any) {
+      setNotice("Errore PROVVIGIONI: " + (error?.message || error));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const toggleMapVisibility = async (
     row: (typeof rows)[number],
     enabled: boolean
@@ -2444,6 +2471,7 @@ export default function UnifiedAgentManagement({
                 <input
                   type="checkbox"
                   checked={draft.provvigioniVisible}
+                  disabled={busy}
                   onChange={(e) => setDraft({ ...draft, provvigioniVisible: e.target.checked })}
                 />
                 ACCESSO PROVVIGIONI
@@ -3515,7 +3543,21 @@ export default function UnifiedAgentManagement({
                         {dm || "-"}
                       </td>
                       <td style={{ padding: "10px 9px", borderBottom: "1px solid #f1f5f9", textAlign: "center" }}>
-                        {row.agent.provvigioni_visible ? "✅" : "—"}
+                        {adminProfile?.role === "super_admin" ? (
+                          <input
+                            type="checkbox"
+                            aria-label={"Accesso provvigioni " + row.fullName}
+                            title="Abilita o disabilita PROVVIGIONI (salvataggio immediato)"
+                            checked={row.agent.provvigioni_visible === true}
+                            disabled={busy}
+                            onClick={event => event.stopPropagation()}
+                            onChange={event => {
+                              event.stopPropagation();
+                              void toggleProvvigioniVisibility(row, event.target.checked);
+                            }}
+                            style={{ width: 18, height: 18, cursor: "pointer", accentColor: "#16a34a" }}
+                          />
+                        ) : row.agent.provvigioni_visible ? "✅" : "—"}
                       </td>
                       <td
                         style={{
@@ -3734,7 +3776,18 @@ export default function UnifiedAgentManagement({
                 </div>
               </button>
               <div style={{ padding: "8px 13px 10px", borderTop: "1px solid #e2e8f0", background: "#f8fafc" }}>
-                  <label
+                  {adminProfile?.role === "super_admin" && (
+                     <label style={{ display: "flex", alignItems: "center", gap: 9, fontWeight: 800, marginBottom: 8 }}>
+                       <strong>PROVVIGIONI:</strong>
+                       <input type="checkbox" checked={row.agent.provvigioni_visible === true}
+                         disabled={busy}
+                         aria-label={"Accesso provvigioni " + row.fullName}
+                         onClick={event => event.stopPropagation()}
+                         onChange={event => { event.stopPropagation(); void toggleProvvigioniVisibility(row, event.target.checked); }}
+                         style={{ width: 18, height: 18, accentColor: "#16a34a" }} />
+                     </label>
+                   )}
+                   <label
                     style={{ display: "flex", alignItems: "center", gap: 9, fontWeight: 800 }}
                     onClick={(event) => event.stopPropagation()}
                   >
