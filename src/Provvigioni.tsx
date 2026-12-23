@@ -1,5 +1,8 @@
 import React, { useEffect, useMemo, useState } from "react";
 import jsPDF from "jspdf";
+import { supabase } from "./supabase";
+import { ensureAdminSession } from "./adminSecurity";
+import { ensureAgentSession } from "./agentSecurity";
 
 type OfferType = "STANDARD" | "UNICA" | "SPECIAL";
 type CommodityType = "Energia" | "Gas";
@@ -162,6 +165,29 @@ type ProductionEntry = {
   rid: number;
   recurring: number;
 };
+
+type SavedProductionSimulation = {
+  id: string;
+  name: string;
+  updated_at: string;
+  contract_count: number;
+};
+type OpenedProductionSimulation = SavedProductionSimulation & { entries: ProductionEntry[] };
+
+async function productionSimulationRpc<T>(action: "list" | "open" | "save", params: Record<string, unknown> = {}): Promise<T> {
+  const admin = localStorage.getItem("admin_session") ? await ensureAdminSession() : null;
+  const agent = admin ? null : await ensureAgentSession();
+  const token = admin?.token || agent?.token;
+  if (!token) throw new Error("Sessione non valida. Effettua nuovamente l'accesso.");
+  const { data, error } = await supabase.rpc("production_commission_simulation", {
+    p_session_token: token,
+    p_kind: admin ? "admin" : "agent",
+    p_action: action,
+    ...params,
+  });
+  if (error) throw new Error(error.message);
+  return data as T;
+}
 
 type ProductionPdfTotals = {
   count: number; gettone: number; rid: number; bonus: number; total: number;
@@ -326,6 +352,17 @@ export default function Provvigioni({
   const [productionError, setProductionError] = useState("");
   const [productionPdfBusy, setProductionPdfBusy] = useState(false);
   const [productionPdfError, setProductionPdfError] = useState("");
+  const [savedSimulation, setSavedSimulation] = useState<SavedProductionSimulation | null>(null);
+  const [savedSnapshot, setSavedSnapshot] = useState("");
+  const [saveNameOpen, setSaveNameOpen] = useState(false);
+  const [saveName, setSaveName] = useState("");
+  const [saveBusy, setSaveBusy] = useState(false);
+  const [saveError, setSaveError] = useState("");
+  const [saveMessage, setSaveMessage] = useState("");
+  const [savedPickerOpen, setSavedPickerOpen] = useState(false);
+  const [savedPickerBusy, setSavedPickerBusy] = useState(false);
+  const [savedPickerError, setSavedPickerError] = useState("");
+  const [savedList, setSavedList] = useState<SavedProductionSimulation[]>([]);
   const nextProductionId = React.useRef(0);
 
   const consumptionValue = annualConsumption === "" ? null : Number(annualConsumption);
@@ -457,6 +494,99 @@ export default function Provvigioni({
     return { ...totals, bonus, signature: totals.gettone + totals.rid, total: totals.gettone + totals.rid + bonus };
   }, [productionEntries]);
 
+  const isProductionDirty = productionEntries.length > 0 && JSON.stringify(productionEntries) !== savedSnapshot;
+
+  const startSaveSimulation = () => {
+    setSaveName(savedSimulation?.name || `Simulazione ${new Date().toLocaleDateString("it-IT")}`);
+    setSaveError("");
+    setSaveMessage("");
+    setSaveNameOpen(true);
+  };
+
+  const saveProductionSimulation = async () => {
+    const name = saveName.trim();
+    if (saveBusy || !productionEntries.length) return;
+    if (!name || name.length > 120) {
+      setSaveError("Inserisci un nome da 1 a 120 caratteri.");
+      return;
+    }
+    const current = savedSimulation && savedSimulation.name.toLocaleLowerCase("it") === name.toLocaleLowerCase("it") ? savedSimulation : null;
+    if (current && !window.confirm(`Aggiornare la simulazione salvata "${current.name}"?`)) return;
+    setSaveBusy(true);
+    setSaveError("");
+    const entries = productionEntries;
+    try {
+      const result = await productionSimulationRpc<SavedProductionSimulation>("save", {
+        p_name: name,
+        p_entries: entries,
+        p_id: current?.id ?? null,
+        p_expected_updated_at: current?.updated_at ?? null,
+      });
+      setSavedSimulation(result);
+      setSavedSnapshot(JSON.stringify(entries));
+      setSaveNameOpen(false);
+      setSaveMessage(`Simulazione salvata: ${result.name}`);
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : "Impossibile salvare la simulazione.");
+    } finally {
+      setSaveBusy(false);
+    }
+  };
+
+  const loadSavedList = async () => {
+    setSavedPickerOpen(true);
+    setSavedPickerBusy(true);
+    setSavedPickerError("");
+    try {
+      const result = await productionSimulationRpc<SavedProductionSimulation[]>("list");
+      setSavedList(Array.isArray(result) ? result : []);
+    } catch (error) {
+      setSavedList([]);
+      setSavedPickerError(error instanceof Error ? error.message : "Impossibile caricare le simulazioni.");
+    } finally {
+      setSavedPickerBusy(false);
+    }
+  };
+
+  const openSavedSimulation = async (item: SavedProductionSimulation) => {
+    if (savedPickerBusy) return;
+    if (isProductionDirty && !window.confirm("Aprire una simulazione salvata? Le modifiche non salvate della simulazione corrente andranno perse.")) return;
+    setSavedPickerBusy(true);
+    setSavedPickerError("");
+    try {
+      const result = await productionSimulationRpc<OpenedProductionSimulation>("open", { p_id: item.id });
+      if (!Array.isArray(result.entries) || !result.entries.length) throw new Error("Simulazione priva di configurazioni.");
+      const entries = result.entries.map((entry, index) => ({...entry, id: index + 1}));
+      nextProductionId.current = entries.length;
+      setProductionEntries(entries);
+      setSavedSnapshot(JSON.stringify(entries));
+      setSavedSimulation(result);
+      setSaveMessage("");
+      setSaveError("");
+      setSaveNameOpen(false);
+      setProductionPdfError("");
+      setProductionError("");
+      setManualTierSelection(null);
+      setProductionMode(true);
+      setSavedPickerOpen(false);
+      setProductionOpen(true);
+    } catch (error) {
+      setSavedPickerError(error instanceof Error ? error.message : "Impossibile aprire la simulazione.");
+    } finally {
+      setSavedPickerBusy(false);
+    }
+  };
+
+  const resetProductionSimulation = () => {
+    if (!window.confirm("Azzerare la simulazione corrente? Le simulazioni salvate restano nell'archivio.")) return;
+    setProductionEntries([]);
+    setSavedSimulation(null);
+    setSavedSnapshot("");
+    setSaveMessage("");
+    setSaveError("");
+    setSaveNameOpen(false);
+  };
+
   const exportProductionPdf = async () => {
     if (!productionEntries.length || productionPdfBusy) return;
     setProductionPdfBusy(true);
@@ -493,11 +623,16 @@ export default function Provvigioni({
   };
 
   useEffect(() => {
-    if (!productionOpen) return;
-    const onKeyDown = (event: KeyboardEvent) => { if (event.key === "Escape") setProductionOpen(false); };
+    if (!productionOpen && !savedPickerOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || saveBusy || savedPickerBusy) return;
+      if (savedPickerOpen) setSavedPickerOpen(false);
+      else if (saveNameOpen) setSaveNameOpen(false);
+      else setProductionOpen(false);
+    };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [productionOpen]);
+  }, [productionOpen, savedPickerOpen, saveNameOpen, saveBusy, savedPickerBusy]);
 
   const tableRows = commodity === "Energia" ? ENERGY_TIERS : GAS_TIERS;
   const [selectedTableRow, setSelectedTableRow] = useState<{ table: string; row: string } | null>(null);
@@ -609,6 +744,7 @@ export default function Provvigioni({
         .provv-sim-choice { display: flex; gap: 8px; flex-wrap: wrap; }
         .provv-sim-choice label { display: flex; align-items: center; gap: 8px; cursor: pointer; padding: 10px 14px; min-height: 44px; border: 1px solid #cbd5e1; border-radius: 10px; font-weight: 800; font-size: 13px; }
         .provv-sim-choice label:has(input:checked) { background: #fff7ed; border-color: #f97316; color: #9a3412; }
+        .provv-sim-save-form { margin-top: 16px; display: grid; gap: 10px; padding: 14px; border: 1px solid #cbd5e1; border-radius: 12px; background: #f8fafc; }
         .provv-sim-overlay { position: fixed; inset: 0; z-index: 9999; background: rgba(15,23,42,.58); display: flex; align-items: center; justify-content: center; padding: 12px; }
         .provv-sim-modal { box-sizing: border-box; background: #fff; border-radius: 18px; width: min(1050px, 100%); max-height: 90vh; max-height: 90dvh; overflow-y: auto; padding: 20px; box-shadow: 0 20px 70px #0f172a55; color: #0f172a; }
         .provv-sim-total-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(135px,1fr)); gap: 10px; margin: 14px 0; }
@@ -1059,6 +1195,7 @@ export default function Provvigioni({
             setManualTierSelection(null);
             setProductionError("");
           }}>{productionMode ? "✓ SIMULA PRODUZIONE" : "SIMULA PRODUZIONE"}</button>
+          <button type="button" className="provv-sim-button" disabled={savedPickerBusy || saveBusy} onClick={() => void loadSavedList()}>APRI SIMULAZIONE PROVVIGIONE</button>
           {productionMode && <button type="button" className="provv-sim-button" onClick={() => setProductionOpen(true)}>RIEPILOGO ({productionTotals.count}) · {formatMoney(productionTotals.total)}</button>}
           {productionMode && <span style={{color:"#475569",fontSize:13}}>Aggiungi i contratti di un mese, anche di offerte diverse.</span>}
         </div>
@@ -1456,12 +1593,13 @@ export default function Provvigioni({
           Da verificare sulla tabella originale: tra 900.001 e 990.000 kWh non è indicata alcuna fascia.
         </div>
       </div>
-      {productionMode && productionOpen && <div className="provv-sim-overlay" onClick={() => setProductionOpen(false)}>
+      {productionMode && productionOpen && <div className="provv-sim-overlay" onClick={() => { if (!saveBusy && !saveNameOpen) setProductionOpen(false); }}>
         <section className="provv-sim-modal" role="dialog" aria-modal="true" aria-labelledby="provv-sim-title" onClick={event => event.stopPropagation()}>
           <div className="provv-sim-toolbar" style={{justifyContent:"space-between"}}>
             <h2 id="provv-sim-title" style={{margin:0,fontSize:21}}>RIEPILOGO SIMULAZIONE PRODUZIONE</h2>
-            <button type="button" className="provv-sim-button" autoFocus onClick={() => setProductionOpen(false)}>CHIUDI ✕</button>
+            <button type="button" className="provv-sim-button" autoFocus disabled={saveBusy} onClick={() => {setSaveNameOpen(false); setProductionOpen(false);}}>CHIUDI ✕</button>
           </div>
+          {savedSimulation && <p style={{margin:"8px 0",fontSize:13,color:"#475569"}}><strong>{savedSimulation.name}</strong>{isProductionDirty ? " · Modifiche non salvate" : " · Salvata su Supabase"}</p>}
           <div className="provv-sim-total-grid">
             <div><small>CONTRATTI TOTALI</small><strong>{productionTotals.count}</strong></div>
             <div><small>GETTONI</small><strong>{formatMoney(productionTotals.gettone)}</strong></div>
@@ -1485,16 +1623,47 @@ export default function Provvigioni({
               </div>
               <div><small>Alla firma</small><div><strong>{formatMoney((entry.gettone + entry.rid) * entry.quantity)}</strong></div></div>
               <div><small>Ricorrente/mese</small><div><strong>{formatMoney(entry.recurring * entry.quantity)}</strong></div></div>
-              <button type="button" className="provv-sim-button" aria-label={`Elimina configurazione ${entry.id}`} onClick={() => setProductionEntries(current => current.filter(item => item.id !== entry.id))}>ELIMINA</button>
+              <button type="button" className="provv-sim-button" aria-label={`Elimina configurazione ${entry.id}`} disabled={saveBusy} onClick={() => {setSaveMessage(""); setProductionEntries(current => current.filter(item => item.id !== entry.id));}}>ELIMINA</button>
             </div>)}
           </div>
+          {saveMessage && !isProductionDirty && <p role="status" style={{color:"#15803d",fontWeight:750}}>{saveMessage}</p>}
+          {saveNameOpen && <form className="provv-sim-save-form" onSubmit={event => {event.preventDefault(); void saveProductionSimulation();}}>
+            <label className="provv-label" htmlFor="production-save-name">NOME DELLA SIMULAZIONE</label>
+            <input id="production-save-name" className="provv-input" value={saveName} maxLength={120} required autoFocus disabled={saveBusy} onChange={event => setSaveName(event.target.value)} />
+            {saveError && <span role="alert" style={{color:"#b91c1c",fontWeight:700}}>{saveError}</span>}
+            <div className="provv-sim-toolbar">
+              <button type="submit" className="provv-sim-button provv-sim-button--active" disabled={saveBusy || !saveName.trim()}>{saveBusy ? "SALVATAGGIO…" : "CONFERMA SALVATAGGIO"}</button>
+              <button type="button" className="provv-sim-button" disabled={saveBusy} onClick={() => setSaveNameOpen(false)}>ANNULLA</button>
+            </div>
+          </form>}
           {productionPdfError && <p role="alert" style={{color:"#b91c1c",fontWeight:700}}>{productionPdfError}</p>}
           <div className="provv-sim-toolbar" style={{marginTop:16,justifyContent:"space-between"}}>
             <div className="provv-sim-toolbar">
               <button type="button" className="provv-sim-button" style={{background:"#fff7ed",color:"#9a3412",borderColor:"#f97316"}} disabled={!productionEntries.length || productionPdfBusy} onClick={() => void exportProductionPdf()}>{productionPdfBusy ? "ESPORTAZIONE…" : "↓ ESPORTA PDF"}</button>
-              <button type="button" className="provv-sim-button" disabled={!productionEntries.length} onClick={() => {if (window.confirm("Azzerare questa simulazione?")) setProductionEntries([]);}}>AZZERA SIMULAZIONE</button>
+              <button type="button" className="provv-sim-button" style={{background:"#ecfdf5",color:"#166534",borderColor:"#86efac"}} disabled={!productionEntries.length || saveBusy} onClick={startSaveSimulation}>SALVA</button>
+              <button type="button" className="provv-sim-button" disabled={!productionEntries.length || saveBusy} onClick={resetProductionSimulation}>AZZERA SIMULAZIONE</button>
             </div>
-            <button type="button" className="provv-sim-button provv-sim-button--active" onClick={() => setProductionOpen(false)}>AGGIUNGI ALTRO</button>
+            <button type="button" className="provv-sim-button provv-sim-button--active" disabled={saveBusy} onClick={() => {setSaveNameOpen(false);setProductionOpen(false);}}>AGGIUNGI ALTRO</button>
+          </div>
+        </section>
+      </div>}
+      {savedPickerOpen && <div className="provv-sim-overlay" onClick={() => {if (!savedPickerBusy) setSavedPickerOpen(false);}}>
+        <section className="provv-sim-modal" style={{maxWidth:720}} role="dialog" aria-modal="true" aria-labelledby="provv-saved-title" onClick={event => event.stopPropagation()}>
+          <div className="provv-sim-toolbar" style={{justifyContent:"space-between",marginBottom:16}}>
+            <h2 id="provv-saved-title" style={{margin:0,fontSize:21}}>APRI SIMULAZIONE PROVVIGIONE</h2>
+            <button type="button" className="provv-sim-button" autoFocus disabled={savedPickerBusy} onClick={() => setSavedPickerOpen(false)}>CHIUDI ✕</button>
+          </div>
+          {savedPickerBusy && <p role="status" style={{color:"#475569"}}>Caricamento…</p>}
+          {savedPickerError && <div role="alert" style={{color:"#b91c1c",marginBottom:12}}>{savedPickerError} <button type="button" className="provv-sim-button" disabled={savedPickerBusy} onClick={() => void loadSavedList()}>RIPROVA</button></div>}
+          {!savedPickerBusy && !savedPickerError && !savedList.length && <p style={{color:"#64748b"}}>Non hai ancora salvato simulazioni.</p>}
+          <div className="provv-sim-entries">
+            {savedList.map(item => <div className="provv-sim-entry" key={item.id}>
+              <div className="provv-sim-entry-info" style={{overflowWrap:"anywhere"}}>
+                <strong>{item.name}</strong>
+                <div style={{fontSize:13,color:"#475569",marginTop:4}}>{item.contract_count.toLocaleString("it-IT")} contratti · {new Date(item.updated_at).toLocaleString("it-IT", {dateStyle:"short",timeStyle:"short"})}</div>
+              </div>
+              <button type="button" className="provv-sim-button provv-sim-button--active" disabled={savedPickerBusy} onClick={() => void openSavedSimulation(item)}>APRI</button>
+            </div>)}
           </div>
         </section>
       </div>}
