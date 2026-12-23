@@ -147,10 +147,22 @@ const productionLights = [
 
 const PRODUCTION_TOLERANCE = 0.10;
 const productionThreshold = (consumption: number) => Math.round(consumption * (1 - PRODUCTION_TOLERANCE));
+const PRODUCTION_EXTRA_CONSUMPTION_PERCENT = 20;
 const productionBonus = (count: number, consumption: number) =>
-  [...productionLights].reverse().find(rule =>
-    rule.alternatives.some(alt => count >= alt.count && consumption >= productionThreshold(alt.consumption))
-  )?.amount ?? 0;
+  [...productionLights].reverse().find(rule => {
+    const ordinary = rule.alternatives.some(alt =>
+      count >= alt.count && consumption >= productionThreshold(alt.consumption)
+    );
+    // One fewer contract only on the alternative with the lowest contract count.
+    // The 20% uplift uses the original consumption threshold, not the reduced one.
+    const minCount = Math.min(...rule.alternatives.map(alt => alt.count));
+    const extraConsumption = rule.alternatives.some(alt =>
+      alt.count === minCount &&
+      count >= Math.max(1, alt.count - 1) &&
+      consumption >= Math.ceil(alt.consumption * (100 + PRODUCTION_EXTRA_CONSUMPTION_PERCENT) / 100)
+    );
+    return ordinary || extraConsumption;
+  })?.amount ?? 0;
 
 type CustomerType = "DOMESTICO" | "BUSINESS";
 type ProductionEntry = {
