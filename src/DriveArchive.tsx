@@ -237,7 +237,10 @@ export default function DriveArchive() {
   if (!config?.configured) {
     return (
       <div style={{ padding: 24, background: "white", borderRadius: 14, border: "1px solid #e2e8f0" }}>
-        Configurazione Google non disponibile.
+        <div role="alert">{error || "Configurazione Google non disponibile."}</div>
+        <button type="button" style={{ ...buttonStyle, marginTop: 12 }} onClick={() => void refreshConfig()}>
+          RIPROVA
+        </button>
       </div>
     );
   }

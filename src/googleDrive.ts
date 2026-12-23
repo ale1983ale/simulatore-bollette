@@ -1,4 +1,5 @@
 import { getAdminSessionToken } from "./adminSecurity";
+import { ensureAgentSession } from "./agentSecurity";
 import { supabaseAnonKey, supabaseUrl } from "./supabase";
 import { startGoogleCalendarConnection } from "./googleCalendar";
 
@@ -58,24 +59,9 @@ async function driveViewerPayload() {
     }
   }
 
-  const agentRaw = localStorage.getItem("agent_session");
-  if (agentRaw) {
-    try {
-      const agent = JSON.parse(agentRaw);
-      if (
-        agent?.id &&
-        agent?.username &&
-        agent?.password
-      ) {
-        return {
-          agent_id: Number(agent.id),
-          agent_username: String(agent.username),
-          agent_password: String(agent.password),
-        };
-      }
-    } catch {
-      // Error handled below.
-    }
+  const agent = await ensureAgentSession();
+  if (agent?.token) {
+    return { agent_session_token: agent.token };
   }
 
   throw new Error(

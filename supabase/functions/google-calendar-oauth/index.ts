@@ -158,31 +158,24 @@ async function validateDriveViewer(body: any): Promise<DriveViewer> {
     };
   }
 
-  const agentId = Number(body?.agent_id || 0);
-  const agentUsername = String(body?.agent_username || "").trim();
-  const agentPassword = String(body?.agent_password || "");
-
-  if (!agentId || !agentUsername || !agentPassword) {
-    throw new Error("Sessione utente mancante.");
+  const agentToken = String(body?.agent_session_token || "");
+  if (!agentToken) {
+    throw new Error("Sessione agente mancante. Effettua nuovamente l'accesso.");
   }
 
-  const { data, error } = await db
-    .from("agents")
-    .select("id,username,owner_admin_id")
-    .eq("id", agentId)
-    .ilike("username", agentUsername)
-    .eq("password", agentPassword)
-    .maybeSingle();
+  const { data, error } = await db.rpc("agent_session_profile", {
+    p_session_token: agentToken,
+  });
 
-  if (error || !data?.id) {
-    throw new Error("Sessione agente non valida.");
+  if (error || !data?.id || !data?.username) {
+    throw new Error("Sessione agente non valida o scaduta. Effettua nuovamente l'accesso.");
   }
 
   return {
     kind: "agent",
     id: Number(data.id),
     role: "agent",
-    username: String(data.username || ""),
+    username: String(data.username),
   };
 }
 
