@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import jsPDF from "jspdf";
 
 type OfferType = "STANDARD" | "UNICA" | "SPECIAL";
 type CommodityType = "Energia" | "Gas";
@@ -162,6 +163,146 @@ type ProductionEntry = {
   recurring: number;
 };
 
+type ProductionPdfTotals = {
+  count: number; gettone: number; rid: number; bonus: number; total: number;
+  recurring: number; maintenance: number; businessCount: number; businessConsumption: number;
+  energy: number; gas: number;
+};
+
+function buildProductionPdf(entries: ProductionEntry[], totals: ProductionPdfTotals, date = new Date()) {
+  const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
+  const w = 210, h = 297, margin = 14, width = w - margin * 2;
+  const navy = "#173454", orange = "#f97316", slate = "#475569", ink = "#0f172a";
+  const number = (n: number) => n.toLocaleString("it-IT", { maximumFractionDigits: 2 });
+  const money = (n: number) => {
+    const [whole, cents] = n.toFixed(2).split(".");
+    return "€ " + whole.replace(/\B(?=(\d{3})+(?!\d))/g, ".") + "," + cents;
+  };
+  const dateLabel = date.toLocaleDateString("it-IT", { day: "2-digit", month: "2-digit", year: "numeric" });
+  const text = (value: string, x: number, y: number, size = 10, color = ink, bold = false, align: "left" | "right" | "center" = "left", maxWidth?: number) => {
+    pdf.setFont("helvetica", bold ? "bold" : "normal");
+    pdf.setFontSize(size);
+    if (maxWidth && pdf.getTextWidth(value) > maxWidth) {
+      pdf.setFontSize(Math.max(5, size * maxWidth / pdf.getTextWidth(value)));
+    }
+    pdf.setTextColor(color);
+    pdf.text(value, x, y, { align });
+  };
+  const rect = (x: number, y: number, rw: number, rh: number, fill: string, border?: string) => {
+    pdf.setFillColor(fill);
+    if (border) pdf.setDrawColor(border);
+    pdf.roundedRect(x, y, rw, rh, 2.4, 2.4, border ? "FD" : "F");
+  };
+
+  const header = (continuation = false) => {
+    pdf.setFillColor(navy);
+    pdf.rect(0, 0, w, continuation ? 27 : 36, "F");
+    pdf.setFillColor(orange);
+    pdf.rect(0, 0, 4, continuation ? 27 : 36, "F");
+    text("+ENERGIA", margin, 10, 12, "#ffffff", true);
+    text(dateLabel, w - margin, 10, 9, "#e2e8f0", false, "right");
+    text(continuation ? "SIMULAZIONE PRODUZIONE - DETTAGLIO" : "SIMULAZIONE PRODUZIONE", margin, 21, continuation ? 17 : 20, "#ffffff", true);
+    if (!continuation) text("Mandato agenti | Riepilogo provvigioni mensili", margin, 29, 10, "#e2e8f0");
+  };
+  header();
+
+  const heroW = (width - 4) / 2;
+  [
+    { label: "TOTALE ALLA FIRMA + PREMIO", value: money(totals.total), fill: "#fff7ed", stroke: "#fdba74", color: "#9a3412" },
+    { label: "TOTALE MENSILE STIMATO", value: money(totals.recurring + totals.maintenance), fill: "#eff6ff", stroke: "#93c5fd", color: "#1d4ed8" },
+  ].forEach((item, index) => {
+    const x = margin + index * (heroW + 4);
+    rect(x, 42, heroW, 24, item.fill, item.stroke);
+    text(item.label, x + 5, 49.5, 9, item.color, true);
+    text(item.value, x + 5, 61, 21, item.color, true, "left", heroW - 10);
+  });
+
+  const cards = [
+    ["CONTRATTI", number(totals.count)], ["GETTONI", money(totals.gettone)], ["PREMIO RID", money(totals.rid)],
+    ["PREMIO PRODUZIONE", money(totals.bonus)], ["RICORRENTE MENSILE", money(totals.recurring)], ["MANTENIMENTO STIMATO", money(totals.maintenance)],
+  ];
+  const cardW = (width - 8) / 3;
+  cards.forEach(([label, amount], index) => {
+    const x = margin + (index % 3) * (cardW + 4), y = 71 + Math.floor(index / 3) * 19;
+    rect(x, y, cardW, 16, "#f8fafc", "#e2e8f0");
+    text(label, x + 3, y + 5, 7.5, slate, true, "left", cardW - 6);
+    text(amount, x + 3, y + 12, 12.5, index === 3 && totals.bonus > 0 ? "#15803d" : ink, true, "left", cardW - 6);
+  });
+
+  rect(margin, 110, width, 27, "#fffbeb", "#fcd34d");
+  text(`BUSINESS LUCE: ${number(totals.businessCount)} contratti | ${number(totals.businessConsumption)} kWh/anno`, margin + 4, 117, 10, "#92400e", true, "left", width - 8);
+  text(`Totale luce: ${number(totals.energy)} kWh/anno    |    Totale gas: ${number(totals.gas)} Smc/anno`, margin + 4, 123, 8.5, "#92400e", false, "left", width - 8);
+  text("Premio mensile: solo business luce, tolleranza 10% sui consumi, premio massimo non cumulabile.", margin + 4, 128.5, 8, "#92400e", false, "left", width - 8);
+  text("Validità tabella premio: 11/08/2026 - 10/01/2027", margin + 4, 133.5, 8, "#92400e");
+
+  const tableHeader = (y: number) => {
+    text("DETTAGLIO CONTRATTI", margin, y, 11, navy, true);
+    const top = y + 4;
+    rect(margin, top, width, 10, navy);
+    text("Q.TÀ", 18, top + 6.4, 8, "#ffffff", true);
+    text("FORNITURA / OFFERTA", 34, top + 6.4, 8, "#ffffff", true);
+    text("TIPO CLIENTE", 81, top + 6.4, 8, "#ffffff", true);
+    text("CONSUMO ANNUO", 148, top + 4.2, 7.5, "#ffffff", true, "right");
+    text("per contratto", 148, top + 7.6, 6.8, "#e2e8f0", false, "right");
+    text("ALLA FIRMA", 171, top + 6.4, 7.5, "#ffffff", true, "right");
+    text("RICORR./MESE", 192, top + 6.4, 7.0, "#ffffff", true, "right");
+    return top + 10;
+  };
+  let y = tableHeader(145);
+  entries.forEach((entry, index) => {
+    if (y + 13 > h - 18) {
+      pdf.addPage();
+      header(true);
+      y = tableHeader(37);
+    }
+    pdf.setFillColor(index % 2 === 0 ? "#f8fafc" : "#ffffff");
+    pdf.rect(margin, y, width, 13, "F");
+    text(number(entry.quantity), 18, y + 7.5, 9, ink, true);
+    text(entry.commodity === "Energia" ? "LUCE" : "GAS", 34, y + 5, 9, ink, true);
+    text(entry.offer, 34, y + 10, 8, slate);
+    text(entry.customer, 81, y + (entry.fixedBonus ? 5 : 7.5), 8.5, ink, true);
+    if (entry.fixedBonus) text("Bonus prezzo fisso", 81, y + 10, 7, "#9a3412");
+    text(number(entry.consumption), 148, y + 5, 9, ink, true, "right", 35);
+    text(entry.commodity === "Energia" ? "kWh/anno" : "Smc/anno", 148, y + 10, 7, slate, false, "right");
+    text(money((entry.gettone + entry.rid) * entry.quantity), 171, y + 7.5, 9, ink, true, "right", 22);
+    text(money(entry.recurring * entry.quantity), 192, y + 7.5, 9, ink, false, "right", 20);
+    pdf.setDrawColor("#e2e8f0");
+    pdf.setLineWidth(0.18);
+    pdf.line(margin, y + 13, w - margin, y + 13);
+    y += 13;
+  });
+
+  const pages = pdf.getNumberOfPages();
+  for (let i = 1; i <= pages; i++) {
+    pdf.setPage(i);
+    pdf.setDrawColor("#e2e8f0");
+    pdf.line(margin, h - 14, w - margin, h - 14);
+    text("Simulazione indicativa - non costituisce rendiconto provvigionale.", margin, h - 8, 8, slate);
+    text(`${i} / ${pages}`, w - margin, h - 8, 8, slate, false, "right");
+  }
+  return pdf;
+}
+
+async function downloadProductionPdf(pdf: jsPDF, filename: string) {
+  const bridge = (window as any).AndroidFiles;
+  if (typeof bridge?.savePdf === "function") {
+    bridge.savePdf(pdf.output("datauristring").split(",")[1], filename);
+    return;
+  }
+  if (/Android/i.test(navigator.userAgent) && typeof navigator.share === "function") {
+    const file = new File([pdf.output("blob")], filename, { type: "application/pdf" });
+    if (!navigator.canShare || navigator.canShare({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file], title: filename });
+        return;
+      } catch (error) {
+        if (error instanceof DOMException && error.name === "AbortError") return;
+      }
+    }
+  }
+  pdf.save(filename);
+}
+
 export default function Provvigioni({
   prefill,
   onPrefillConsumed,
@@ -183,6 +324,8 @@ export default function Provvigioni({
   const [customerType, setCustomerType] = useState<CustomerType | "">("");
   const [quantity, setQuantity] = useState<number | string>(1);
   const [productionError, setProductionError] = useState("");
+  const [productionPdfBusy, setProductionPdfBusy] = useState(false);
+  const [productionPdfError, setProductionPdfError] = useState("");
   const nextProductionId = React.useRef(0);
 
   const consumptionValue = annualConsumption === "" ? null : Number(annualConsumption);
@@ -313,6 +456,22 @@ export default function Provvigioni({
     const bonus = productionBonus(totals.businessCount, totals.businessConsumption);
     return { ...totals, bonus, signature: totals.gettone + totals.rid, total: totals.gettone + totals.rid + bonus };
   }, [productionEntries]);
+
+  const exportProductionPdf = async () => {
+    if (!productionEntries.length || productionPdfBusy) return;
+    setProductionPdfBusy(true);
+    setProductionPdfError("");
+    try {
+      const now = new Date();
+      const filename = `Simulazione-produzione-${now.toLocaleDateString("it-IT", { day: "2-digit", month: "2-digit", year: "numeric" }).replace(/\//g, "-")}.pdf`;
+      await downloadProductionPdf(buildProductionPdf(productionEntries, productionTotals, now), filename);
+    } catch (error) {
+      console.error("Errore export simulazione produzione", error);
+      setProductionPdfError("Impossibile esportare il PDF. Riprova.");
+    } finally {
+      setProductionPdfBusy(false);
+    }
+  };
 
   const addProductionEntry = () => {
     const count = Number(quantity);
@@ -1329,8 +1488,12 @@ export default function Provvigioni({
               <button type="button" className="provv-sim-button" aria-label={`Elimina configurazione ${entry.id}`} onClick={() => setProductionEntries(current => current.filter(item => item.id !== entry.id))}>ELIMINA</button>
             </div>)}
           </div>
+          {productionPdfError && <p role="alert" style={{color:"#b91c1c",fontWeight:700}}>{productionPdfError}</p>}
           <div className="provv-sim-toolbar" style={{marginTop:16,justifyContent:"space-between"}}>
-            <button type="button" className="provv-sim-button" disabled={!productionEntries.length} onClick={() => {if (window.confirm("Azzerare questa simulazione?")) setProductionEntries([]);}}>AZZERA SIMULAZIONE</button>
+            <div className="provv-sim-toolbar">
+              <button type="button" className="provv-sim-button" style={{background:"#fff7ed",color:"#9a3412",borderColor:"#f97316"}} disabled={!productionEntries.length || productionPdfBusy} onClick={() => void exportProductionPdf()}>{productionPdfBusy ? "ESPORTAZIONE…" : "↓ ESPORTA PDF"}</button>
+              <button type="button" className="provv-sim-button" disabled={!productionEntries.length} onClick={() => {if (window.confirm("Azzerare questa simulazione?")) setProductionEntries([]);}}>AZZERA SIMULAZIONE</button>
+            </div>
             <button type="button" className="provv-sim-button provv-sim-button--active" onClick={() => setProductionOpen(false)}>AGGIUNGI ALTRO</button>
           </div>
         </section>
