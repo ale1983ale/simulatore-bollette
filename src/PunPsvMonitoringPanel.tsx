@@ -6,8 +6,9 @@ type MarketRow = { mese?: string; mono?: number | string; psv?: number | string 
 const MONTHS = ["GENNAIO","FEBBRAIO","MARZO","APRILE","MAGGIO","GIUGNO","LUGLIO","AGOSTO","SETTEMBRE","OTTOBRE","NOVEMBRE","DICEMBRE"];
 const SOURCES = {
   pun: "https://gme.mercatoelettrico.org/it-it/Home/Pubblicazioni/Indici-GME/PUNIndexGme",
-  gas: "https://gme.mercatoelettrico.org/it-it/Home/Pubblicazioni/Indici-GME/IGIndexGmeStatistiche",
-  psvMonthly: "https://www.abbassalebollette.it/glossario/psv/",
+  gas: "https://energyindex.it/it/indice/psv",
+  punMonthly: "https://energyindex.it/it/indice/pun?tf=1M",
+  psvMonthly: "https://energyindex.it/it/indice/psv?tf=1M",
   powerForward: "https://www.eex.com/en/markets/power/power-futures",
   gasForward: "https://www.ice.com/products/49321531/Italian-PSV-Natural-Gas-Futures/expiry"
 };
@@ -102,66 +103,44 @@ export default function PunPsvMonitoringPanel({rows}: {rows: MarketRow[]}) {
     });
     setImportMessage(Object.keys(parsed).length+" mesi importati su questo dispositivo.");
   };
-  const [monthly, setMonthly] = useState<{pun?:number;psv?:number;punDays?:number;psvDays?:number}>({});
-  const [monthlyStatus, setMonthlyStatus] = useState("Verifica disponibilità serie giornaliere...");
-  const [punProvisional, setPunProvisional] = useState<{value:number;date:string}|null>(null);
-  const [psvPublished,setPsvPublished]=useState<{value:number;asOf:string|null;status:string}|null>(null);
-  const [psvPublishedError,setPsvPublishedError]=useState("");
-  const getMonthAverage = async (asset:"pun"|"psv") => {
-    const date = new Date();
-    const from = date.getFullYear()+"-"+String(date.getMonth()+1).padStart(2,"0")+"-01";
-    const to = date.getFullYear()+"-"+String(date.getMonth()+1).padStart(2,"0")+"-"+String(date.getDate()).padStart(2,"0");
-    const url = "https://energyindex.it/api/v1/prices/"+asset+"/series?from="+from+"&to="+to+"&unit=mwh";
-    const response = await fetch(url, {cache:"no-store"});
-    if (!response.ok) throw new Error("Serie "+asset.toUpperCase()+" non attiva (HTTP "+response.status+")");
-    const data = await response.json();
-    if (!Array.isArray(data.points)) throw new Error("Serie "+asset.toUpperCase()+" non disponibile");
-    const points = data.points.filter((p:{date?:string;value?:number}) => typeof p.date==="string" && p.date>=from && p.date<=to && typeof p.value==="number" && Number.isFinite(p.value));
-    if (!points.length) throw new Error("Nessun giorno valido per "+asset.toUpperCase());
-    return {average:points.reduce((sum:number,p:{value:number})=>sum+p.value,0)/points.length,days:points.length};
-  };
-  const refreshPunProvisional = async () => {
+  const [monthly, setMonthly] = useState<{month?:string;pun?:number;psv?:number;punDays?:number;psvDays?:number;punThrough?:string;psvThrough?:string}>({});
+  const [monthlyStatus, setMonthlyStatus] = useState("Caricamento serie giornaliere...");
+  const refresh = async () => {
+    setStatus("Aggiornamento...");
+    setMonthlyStatus("Caricamento serie giornaliere...");
     try {
-      const response = await fetch("/api/pun-month-current", {cache:"no-store"});
+      const response = await fetch("/api/market-month-progressive", {cache:"no-store"});
       if (!response.ok) throw new Error("HTTP "+response.status);
       const data = await response.json();
-      if (typeof data.value !== "number" || !Number.isFinite(data.value)) throw new Error("Valore non valido");
-      setPunProvisional({value:data.value,date:data.asOf || ""});
-    } catch { setPunProvisional(null); }
-  };
-  const refreshPsvPublished=async()=>{
-    try{
-      const response=await fetch("/api/psv-month-current",{cache:"no-store"});
-      const data=await response.json();
-      if(!response.ok||typeof data.value!=="number"||!Number.isFinite(data.value))throw new Error(data.error||"Dato non disponibile");
-      setPsvPublished({value:data.value,asOf:data.asOf||null,status:data.status||"provvisorio"});
-      setPsvPublishedError("");
-    }catch(error){
-      setPsvPublished(null);
-      setPsvPublishedError(error instanceof Error?error.message:"Fonte non disponibile");
-    }
-  };
-  const refreshMonthly = async () => {
-    const results = await Promise.allSettled([getMonthAverage("pun"),getMonthAverage("psv")]);
-    const next: {pun?:number;psv?:number;punDays?:number;psvDays?:number} = {};
-    if (results[0].status==="fulfilled") {next.pun=results[0].value.average/1000;next.punDays=results[0].value.days;}
-    if (results[1].status==="fulfilled") {next.psv=results[1].value.average*10.7/1000;next.psvDays=results[1].value.days;}
-    setMonthly(next);
-    setMonthlyStatus(results.every(x=>x.status==="fulfilled") ? "Medie calcolate sui giorni pubblicati" : "Serie giornaliere non ancora disponibili dal fornitore: medie non calcolabili");
-  };
-  const refresh = async () => {
-    try {
-      setStatus("Aggiornamento...");
-      const response = await fetch("https://energyindex.it/api/v1/today", {cache:"no-store"});
-      if (!response.ok) throw new Error("HTTP " + response.status);
-      const json = await response.json();
-      const values = json?.values || {};
-      if (!values.PUN && !values.PSV) throw new Error("Nessun dato disponibile");
-      setLive(values);
-      setUpdated(new Date().toLocaleString("it-IT"));
-      setStatus("Controllo completato. Le date dei prezzi sono quelle effettivamente pubblicate dal fornitore.");
+      const values = data?.values || {};
+      if (values.PUN || values.PSV) {
+        setLive(values);
+        setUpdated(new Date().toLocaleString("it-IT"));
+      }
+      const m = data?.monthly || {};
+      setMonthly({
+        month:data.month,
+        pun:typeof m.pun?.average==="number"&&Number.isFinite(m.pun.average)?m.pun.average/1000:undefined,
+        psv:typeof m.psv?.average==="number"&&Number.isFinite(m.psv.average)?m.psv.average:undefined,
+        punDays:m.pun?.days,psvDays:m.psv?.days,punThrough:m.pun?.through,psvThrough:m.psv?.through,
+      });
+      setMonthlyStatus("Serie giornaliera del mese non disponibile");
+      setStatus(values.PUN || values.PSV ? "Controllo completato. Medie dei giorni effettivamente pubblicati." : "Serie mensili disponibili; dato giornaliero non raggiungibile.");
     } catch (error) {
-      setStatus("Dati non raggiungibili: " + (error instanceof Error ? error.message : "errore di rete"));
+      setMonthly({});
+      setMonthlyStatus("Serie giornaliera del mese non disponibile");
+      // A failure in the history must not prevent the original daily cards from working.
+      try {
+        const response = await fetch("https://energyindex.it/api/v1/today", {cache:"no-store"});
+        if (!response.ok) throw new Error("HTTP "+response.status);
+        const data = await response.json();
+        if (!data?.values?.PUN && !data?.values?.PSV) throw new Error("Nessun dato disponibile");
+        setLive(data.values);
+        setUpdated(new Date().toLocaleString("it-IT"));
+        setStatus("Dati giornalieri aggiornati; serie mensili non raggiungibili.");
+      } catch {
+        setStatus("Dati non raggiungibili: " + (error instanceof Error ? error.message : "errore di rete"));
+      }
     }
   };
   useEffect(() => {
@@ -175,18 +154,22 @@ export default function PunPsvMonitoringPanel({rows}: {rows: MarketRow[]}) {
       if(hour<8||hour>20||lastHour===key)return;
       lastHour=key;
       setLastCheck(now.toLocaleString("it-IT"));
-      void refresh();void refreshMonthly();void refreshPunProvisional();void refreshPsvPublished();
+      void refresh();
     };
     // Aggiorna immediatamente i dati a ogni apertura della scheda, anche fuori dalla fascia oraria del controllo periodico.
     setLastCheck(new Date().toLocaleString("it-IT"));
-    void refresh();void refreshMonthly();void refreshPunProvisional();void refreshPsvPublished();
+    void refresh();
     const interval=window.setInterval(check,60*1000);
     const onFocus=()=>check();
     window.addEventListener("focus",onFocus);
     return ()=>{window.clearInterval(interval);window.removeEventListener("focus",onFocus);};
   }, []);
   const now = new Date();
-  const currentLabel = MONTHS[now.getMonth()] + " " + now.getFullYear();
+  const romeParts = new Intl.DateTimeFormat("en-GB",{timeZone:"Europe/Rome",year:"numeric",month:"2-digit"}).formatToParts(now);
+  const marketYear = romeParts.find(p=>p.type==="year")?.value || String(now.getFullYear());
+  const marketMonth = romeParts.find(p=>p.type==="month")?.value || String(now.getMonth()+1).padStart(2,"0");
+  const currentLabel = MONTHS[Number(marketMonth)-1] + " " + marketYear;
+  const currentMonthly = monthly.month === marketYear+"-"+marketMonth ? monthly : {};
   const current = rows.find(r => String(r.mese || "").toUpperCase().trim() === currentLabel);
   const months = useMemo(() => Array.from({length:24},(_,i)=>{
     const d=new Date(now.getFullYear(),now.getMonth()+i+1,1);
@@ -210,13 +193,13 @@ export default function PunPsvMonitoringPanel({rows}: {rows: MarketRow[]}) {
   };
   return <section aria-label="Monitoraggio e previsionale PUN-PSV" style={{border:"1px solid #dbeafe",borderRadius:16,padding:18,margin:"16px 0 24px",background:"#fff"}}>
     <h3 style={{margin:"0 0 8px",color:"#0f172a"}}>MONITORAGGIO E PREVISIONALE PUN-PSV</h3>
-    <p style={{fontSize:13,color:"#475569",margin:"0 0 14px"}}>Ultimi dati giornalieri tramite API pubblica Energy Index (fonte dichiarata GME). Controllo automatico ogni ora dalle 08:00 alle 20:00 (ora italiana), mentre la pagina è aperta. Le medie mensili vengono calcolate solo se il fornitore rende disponibile la serie giornaliera; le stime a 12 mesi sono elaborate da uno scenario stagionale indicativo sui dati storici disponibili, non da quotazioni futures.</p>
-    <p style={{fontSize:12,color:"#475569"}}>{status} {lastCheck && "· Ultimo controllo: "+lastCheck} {updated && "· Risposta ricevuta: "+updated} · <button type="button" onClick={() => { void refresh(); void refreshMonthly(); void refreshPunProvisional(); void refreshPsvPublished(); }} style={{cursor:"pointer",color:"#2563eb",border:"none",background:"transparent",fontWeight:700}}>Aggiorna ora</button> · <a href="https://energyindex.it/it/api" target="_blank" rel="noopener noreferrer" style={linkStyle}>Energy Index</a></p>
+    <p style={{fontSize:13,color:"#475569",margin:"0 0 14px"}}>Ultimi dati giornalieri tramite API pubblica Energy Index (fonte dichiarata GME). Controllo automatico ogni ora dalle 08:00 alle 20:00 (ora italiana), mentre la pagina è aperta. Le medie progressive del mese sono la media aritmetica dei valori giornalieri Energy Index disponibili, escludendo i giorni senza dati; le stime a 12 mesi sono elaborate da uno scenario stagionale indicativo sui dati storici disponibili, non da quotazioni futures.</p>
+    <p style={{fontSize:12,color:"#475569"}}>{status} {lastCheck && "· Ultimo controllo: "+lastCheck} {updated && "· Risposta ricevuta: "+updated} · <button type="button" onClick={() => { setLastCheck(new Date().toLocaleString("it-IT")); void refresh(); }} style={{cursor:"pointer",color:"#2563eb",border:"none",background:"transparent",fontWeight:700}}>Aggiorna ora</button> · <a href="https://energyindex.it/it/api" target="_blank" rel="noopener noreferrer" style={linkStyle}>Energy Index</a></p>
     <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(190px,1fr))",gap:10}}>
       <div style={cellStyle}><strong>PUN giornaliero</strong><div style={{fontSize:24,fontWeight:800,margin:"8px 0"}}>{live.PUN && Number.isFinite(live.PUN.value) ? num(live.PUN.value,5)+" €/kWh" : "—"}</div><small>{live.PUN?.date ? "Data "+live.PUN.date+" · " : "Non disponibile · "}<a style={linkStyle} href={SOURCES.pun} target="_blank" rel="noopener noreferrer">GME</a></small></div>
-      <div style={cellStyle}><strong>PSV giornaliero</strong><div style={{fontSize:24,fontWeight:800,margin:"8px 0"}}>{psvDailySmc !== undefined ? num(psvDailySmc,6)+" €/Smc" : "—"}</div><small>{live.PSV?.date ? "Data "+live.PSV.date+" · " : "Non disponibile · "}<a style={linkStyle} href={SOURCES.gas} target="_blank" rel="noopener noreferrer">GME IG Index</a> · {psvDailySmc === undefined ? "Prezzo non disponibile" : "Convertito da €/MWh con PCS indicativo "+pcsValue+" kWh/Smc"}</small></div>
-      <div style={cellStyle}><strong>PUN medio {currentLabel.toLowerCase()}</strong><div style={{fontSize:24,fontWeight:800,margin:"8px 0"}}>{punProvisional ? num(punProvisional.value,5)+" €/kWh" : monthly.pun !== undefined ? num(monthly.pun,5)+" €/kWh" : "—"}</div><small>{punProvisional ? "Provvisorio "+punProvisional.date+" · AbbassaLeBollette.it" : monthly.punDays ? monthly.punDays+" giorni pubblicati" : monthlyStatus}</small></div>
-      <div style={cellStyle}><strong>PSV medio {currentLabel.toLowerCase()}</strong><div style={{fontSize:24,fontWeight:800,margin:"8px 0"}}>{psvPublished ? num(psvPublished.value,6)+" €/Smc" : monthly.psv !== undefined ? num(monthly.psv*pcsValue/10.7,6)+" €/Smc" : "—"}</div><small>{psvPublished ? "Fonte Abbassalebollette · "+psvPublished.status+" · Aggiornato al "+(psvPublished.asOf||"data non dichiarata")+" · " : monthly.psvDays ? "Media indicativa di "+monthly.psvDays+" giorni disponibili, PCS "+pcsValue+" kWh/Smc · " : (psvPublishedError||monthlyStatus)+" · "}<a href={SOURCES.psvMonthly} style={linkStyle} target="_blank" rel="noopener noreferrer">Fonte PSV</a></small></div>
+      <div style={cellStyle}><strong>PSV giornaliero</strong><div style={{fontSize:24,fontWeight:800,margin:"8px 0"}}>{psvDailySmc !== undefined ? num(psvDailySmc,6)+" €/Smc" : "—"}</div><small>{live.PSV?.date ? "Data "+live.PSV.date+" · " : "Non disponibile · "}<a style={linkStyle} href={SOURCES.gas} target="_blank" rel="noopener noreferrer">GME MGP-GAS</a> · {psvDailySmc === undefined ? "Prezzo non disponibile" : "Convertito da €/MWh con PCS indicativo "+pcsValue+" kWh/Smc"}</small></div>
+      <div style={cellStyle}><strong>PUN medio {currentLabel.toLowerCase()}</strong><div style={{fontSize:24,fontWeight:800,margin:"8px 0"}}>{currentMonthly.pun !== undefined ? num(currentMonthly.pun,5)+" €/kWh" : "—"}</div><small>{currentMonthly.punDays ? currentMonthly.punDays+" giorni pubblicati · fino al "+formatMonthDate(currentMonthly.punThrough) : monthlyStatus} · <a href={SOURCES.punMonthly} style={linkStyle} target="_blank" rel="noopener noreferrer">Energy Index</a></small></div>
+      <div style={cellStyle}><strong>PSV medio {currentLabel.toLowerCase()}</strong><div style={{fontSize:24,fontWeight:800,margin:"8px 0"}}>{currentMonthly.psv !== undefined ? num(currentMonthly.psv*pcsValue/1000,6)+" €/Smc" : "—"}</div><small>{currentMonthly.psvDays ? currentMonthly.psvDays+" giorni pubblicati · fino al "+formatMonthDate(currentMonthly.psvThrough)+" · PCS "+pcsValue+" kWh/Smc" : monthlyStatus} · <a href={SOURCES.psvMonthly} style={linkStyle} target="_blank" rel="noopener noreferrer">Energy Index</a></small></div>
     </div>
     {current && <p style={{fontSize:12,color:"#64748b",margin:"12px 0 0"}}>Nell'archivio mensile esistente: PUN {num(current.mono,3)} €/kWh · PSV {num(current.psv,6)} €/Smc. Questi valori non sono presentati come media progressiva verificata.</p>}
     <h4 style={{margin:"20px 0 8px"}}>Previsionale futures: 12 o 24 mesi</h4>
