@@ -134,12 +134,33 @@ const gasPortfolioThresholds = [
 ];
 
 const productionLights = [
-  { amount: 200, text: "4 BUS con almeno 40.000 kWh/anno\noppure\n2 BUS con almeno 100.000 kWh/anno" },
-  { amount: 450, text: "8 BUS con almeno 70.000 kWh/anno\noppure\n5 BUS con almeno 200.000 kWh/anno" },
-  { amount: 750, text: "10 BUS con almeno 100.000 kWh/anno\noppure\n6 BUS con almeno 300.000 kWh/anno" },
-  { amount: 1100, text: "15 BUS con almeno 150.000 kWh/anno\noppure\n8 BUS con almeno 400.000 kWh/anno" },
-  { amount: 1500, text: "20 BUS con almeno 200.000 kWh/anno\noppure\n10 BUS con almeno 500.000 kWh/anno" },
+  { amount: 200, alternatives: [{ count: 4, consumption: 40000 }, { count: 2, consumption: 100000 }] },
+  { amount: 450, alternatives: [{ count: 8, consumption: 70000 }, { count: 5, consumption: 200000 }] },
+  { amount: 750, alternatives: [{ count: 10, consumption: 100000 }, { count: 6, consumption: 300000 }] },
+  { amount: 1100, alternatives: [{ count: 15, consumption: 150000 }, { count: 8, consumption: 400000 }] },
+  { amount: 1500, alternatives: [{ count: 20, consumption: 200000 }, { count: 10, consumption: 500000 }] },
 ];
+
+const PRODUCTION_TOLERANCE = 0.10;
+const productionThreshold = (consumption: number) => Math.round(consumption * (1 - PRODUCTION_TOLERANCE));
+const productionBonus = (count: number, consumption: number) =>
+  [...productionLights].reverse().find(rule =>
+    rule.alternatives.some(alt => count >= alt.count && consumption >= productionThreshold(alt.consumption))
+  )?.amount ?? 0;
+
+type CustomerType = "DOMESTICO" | "BUSINESS";
+type ProductionEntry = {
+  id: number;
+  commodity: CommodityType;
+  offer: OfferType;
+  customer: CustomerType;
+  consumption: number;
+  quantity: number;
+  fixedBonus: boolean;
+  gettone: number;
+  rid: number;
+  recurring: number;
+};
 
 export default function Provvigioni({
   prefill,
@@ -156,6 +177,13 @@ export default function Provvigioni({
   const [longSimulationOpen, setLongSimulationOpen] = useState(false);
   const [longMonths, setLongMonths] = useState(1);
   const [includePortfolioBonus, setIncludePortfolioBonus] = useState(false);
+  const [productionMode, setProductionMode] = useState(false);
+  const [productionEntries, setProductionEntries] = useState<ProductionEntry[]>([]);
+  const [productionOpen, setProductionOpen] = useState(false);
+  const [customerType, setCustomerType] = useState<CustomerType | "">("");
+  const [quantity, setQuantity] = useState<number | string>(1);
+  const [productionError, setProductionError] = useState("");
+  const nextProductionId = React.useRef(0);
 
   const consumptionValue = annualConsumption === "" ? null : Number(annualConsumption);
   const safeConsumption = consumptionValue !== null && Number.isFinite(consumptionValue) ? consumptionValue : 0;
@@ -169,7 +197,7 @@ export default function Provvigioni({
     return getTierForConsumption(commodity, safeConsumption);
   }, [commodity, consumptionValue, safeConsumption]);
 
-  const activeTierInfo = manualTierSelection?.commodity === commodity
+  const activeTierInfo = !productionMode && manualTierSelection?.commodity === commodity
     ? { tier: manualTierSelection.tier, missing: false }
     : tierInfo;
 
@@ -186,7 +214,7 @@ export default function Provvigioni({
     }
 
     if (commodity === "Energia") {
-      if (activeTierInfo.missing) {
+      if (activeTierInfo.missing || !activeTierInfo.tier) {
         return {
           fascia: "Fascia non presente nella tabella provvigionale originale",
           gettone: null,
@@ -218,7 +246,7 @@ export default function Provvigioni({
       };
     }
 
-    if (activeTierInfo.missing) {
+    if (activeTierInfo.missing || !activeTierInfo.tier) {
       return {
         fascia: "Fascia non presente nella tabella provvigionale originale",
         gettone: null,
@@ -251,7 +279,7 @@ export default function Provvigioni({
   }, [commodity, offer, activeTierInfo, consumptionValue]);
 
   const bonusFissoLuceCard =
-    commodity === "Energia" && bonusFissoLuce && hasRealConsumption && safeConsumption <= 10000
+    commodity === "Energia" && bonusFissoLuce && (!productionMode || customerType === "DOMESTICO") && hasRealConsumption && safeConsumption <= 10000
       ? {
           title: "BONUS PREZZO FISSO LUCE DOMESTICO",
           gettone: 100,
@@ -259,6 +287,58 @@ export default function Provvigioni({
           ricorrente: 2.5,
         }
       : null;
+
+  const productionTotals = useMemo(() => {
+    const totals = productionEntries.reduce((acc, entry) => {
+      acc.count += entry.quantity;
+      acc.gettone += entry.gettone * entry.quantity;
+      acc.rid += entry.rid * entry.quantity;
+      acc.recurring += entry.recurring * entry.quantity;
+      const monthly = entry.consumption / 12;
+      const maintenance = entry.commodity === "Energia"
+        ? monthly / 1000 * monthlyEnergyMaintenance[monthly <= 41000 ? 0 : 1].values[entry.offer]
+        : monthly * gasMaintenance[entry.offer];
+      acc.maintenance += maintenance * entry.quantity;
+      if (entry.commodity === "Energia") {
+        acc.energy += entry.consumption * entry.quantity;
+        if (entry.customer === "BUSINESS") {
+          acc.businessCount += entry.quantity;
+          acc.businessConsumption += entry.consumption * entry.quantity;
+        }
+      } else {
+        acc.gas += entry.consumption * entry.quantity;
+      }
+      return acc;
+    }, { count: 0, gettone: 0, rid: 0, recurring: 0, maintenance: 0, energy: 0, gas: 0, businessCount: 0, businessConsumption: 0 });
+    const bonus = productionBonus(totals.businessCount, totals.businessConsumption);
+    return { ...totals, bonus, signature: totals.gettone + totals.rid, total: totals.gettone + totals.rid + bonus };
+  }, [productionEntries]);
+
+  const addProductionEntry = () => {
+    const count = Number(quantity);
+    if (!customerType || !hasRealConsumption || !tierInfo.tier || !Number.isSafeInteger(count) || count < 1 || count > 10000 || result.gettone === null || result.premioRid === null || result.ricorrente === null) {
+      setProductionError("Indica tipologia cliente, consumo annuo valido e quantità (1–10.000).");
+      return;
+    }
+    const fixed = Boolean(bonusFissoLuceCard);
+    const id = ++nextProductionId.current;
+    setProductionEntries(current => [...current, {
+      id,
+      commodity, offer, customer: customerType, consumption: safeConsumption, quantity: count,
+      fixedBonus: fixed, gettone: fixed ? Math.max(result.gettone!, bonusFissoLuceCard!.gettone) : result.gettone!,
+      rid: fixed ? bonusFissoLuceCard!.premioRid : result.premioRid!,
+      recurring: fixed ? bonusFissoLuceCard!.ricorrente : result.ricorrente!,
+    }]);
+    setProductionError("");
+    setProductionOpen(true);
+  };
+
+  useEffect(() => {
+    if (!productionOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => { if (event.key === "Escape") setProductionOpen(false); };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [productionOpen]);
 
   const tableRows = commodity === "Energia" ? ENERGY_TIERS : GAS_TIERS;
   const [selectedTableRow, setSelectedTableRow] = useState<{ table: string; row: string } | null>(null);
@@ -288,7 +368,7 @@ export default function Provvigioni({
 
   const selectCommissionTier = (selectedCommodity: CommodityType, tier: CommissionTier, selectedOffer?: OfferType) => {
     setCommodity(selectedCommodity);
-    setManualTierSelection({ commodity: selectedCommodity, tier });
+    setManualTierSelection(productionMode ? null : { commodity: selectedCommodity, tier });
     if (selectedOffer) setOffer(selectedOffer);
   };
 
@@ -361,6 +441,23 @@ export default function Provvigioni({
           gap: 18px;
           min-width: 0;
         }
+        .provv-sim-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+        .provv-sim-button { border: 1px solid #cbd5e1; border-radius: 10px; background: white; color: #0f172a; font-size: 13px; font-weight: 850; padding: 11px 15px; cursor: pointer; min-height: 44px; }
+        .provv-sim-button--active { background: #0f172a; color: white; border-color: #f97316; }
+        .provv-sim-button--add { background: #ea580c; color: #fff; border-color: #ea580c; font-size: 16px; }
+        .provv-sim-button:disabled { opacity: .5; cursor: not-allowed; }
+        .provv-sim-inputs { display: flex; flex-wrap: wrap; gap: 14px; align-items: end; padding-top: 16px; border-top: 1px solid #e2e8f0; margin-top: 16px; }
+        .provv-sim-choice { display: flex; gap: 8px; flex-wrap: wrap; }
+        .provv-sim-choice label { display: flex; align-items: center; gap: 8px; cursor: pointer; padding: 10px 14px; min-height: 44px; border: 1px solid #cbd5e1; border-radius: 10px; font-weight: 800; font-size: 13px; }
+        .provv-sim-choice label:has(input:checked) { background: #fff7ed; border-color: #f97316; color: #9a3412; }
+        .provv-sim-overlay { position: fixed; inset: 0; z-index: 9999; background: rgba(15,23,42,.58); display: flex; align-items: center; justify-content: center; padding: 12px; }
+        .provv-sim-modal { box-sizing: border-box; background: #fff; border-radius: 18px; width: min(1050px, 100%); max-height: 90vh; max-height: 90dvh; overflow-y: auto; padding: 20px; box-shadow: 0 20px 70px #0f172a55; color: #0f172a; }
+        .provv-sim-total-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(135px,1fr)); gap: 10px; margin: 14px 0; }
+        .provv-sim-total-grid > div { background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding: 12px; display:flex; flex-direction:column; gap:5px; }
+        .provv-sim-total-grid strong { font-size: 20px; }
+        .provv-sim-entries { display: grid; gap: 8px; }
+        .provv-sim-entry { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px; border: 1px solid #e2e8f0; border-radius: 10px; }
+        .provv-sim-entry-info { flex: 1 1 210px; min-width: 0; }
         .provv-panel {
           width: 100%;
           background: #ffffff;
@@ -797,6 +894,15 @@ export default function Provvigioni({
       `}</style>
 
       <div className="provv-shell">
+        <div className="provv-sim-toolbar">
+          <button type="button" className={`provv-sim-button${productionMode ? " provv-sim-button--active" : ""}`} aria-pressed={productionMode} onClick={() => {
+            setProductionMode(current => !current);
+            setManualTierSelection(null);
+            setProductionError("");
+          }}>{productionMode ? "✓ SIMULA PRODUZIONE" : "SIMULA PRODUZIONE"}</button>
+          {productionMode && <button type="button" className="provv-sim-button" onClick={() => setProductionOpen(true)}>RIEPILOGO ({productionTotals.count}) · {formatMoney(productionTotals.total)}</button>}
+          {productionMode && <span style={{color:"#475569",fontSize:13}}>Aggiungi i contratti di un mese, anche di offerte diverse.</span>}
+        </div>
         <div className="provv-panel">
           <div className="provv-grid">
             <div className="provv-field">
@@ -851,7 +957,8 @@ export default function Provvigioni({
                   <input
                     id="bonus-fisso-luce"
                     type="checkbox"
-                    checked={bonusFissoLuce}
+                    checked={bonusFissoLuce && (!productionMode || customerType === "DOMESTICO")}
+                    disabled={productionMode && customerType !== "DOMESTICO"}
                     onChange={(event) => setBonusFissoLuce(event.target.checked)}
                   />
                   <span>Bonus prezzo fisso luce DOMESTICO</span>
@@ -859,6 +966,22 @@ export default function Provvigioni({
               </div>
             )}
           </div>
+          {productionMode && <div className="provv-sim-inputs">
+            <div className="provv-field">
+              <label className="provv-label">Tipologia cliente</label>
+              <div className="provv-sim-choice" role="group" aria-label="Tipologia cliente">
+                {(["DOMESTICO", "BUSINESS"] as const).map(type => <label key={type}>
+                  <input type="radio" name="provv-production-customer" checked={customerType === type} onChange={() => {setCustomerType(type); if (type === "BUSINESS") setBonusFissoLuce(false); setProductionError("");}} />
+                  {type}
+                </label>)}
+              </div>
+            </div>
+            <div className="provv-field" style={{width:130}}>
+              <label className="provv-label" htmlFor="provv-production-quantity">Quantità</label>
+              <input id="provv-production-quantity" type="number" className="provv-input" min={1} max={10000} step={1} value={quantity} onChange={event => setQuantity(event.target.value)} />
+            </div>
+            <span style={{color:"#475569",fontSize:13}}>Il consumo è annuo per singolo contratto.</span>
+          </div>}
         </div>
 
         <div className="provv-panel">
@@ -882,6 +1005,7 @@ export default function Provvigioni({
                 {result.gettone !== null && result.premioRid !== null ? formatMoney(result.gettone + result.premioRid) : "-"}
               </div>
               <div style={{ marginTop: 6, color: commodity === "Gas" ? "#1d4ed8" : "#9a3412", fontSize: 12, fontWeight: 700 }}>Gettone + Premio RID</div>
+              {productionMode && <button type="button" className="provv-sim-button provv-sim-button--add" style={{marginTop:10,alignSelf:"flex-start"}} onClick={addProductionEntry} aria-label="Aggiungi configurazione alla simulazione">＋ AGGIUNGI</button>}
             </div>
             <div className="provv-card">
               <div className="provv-card__label">{result.recurringLabel}</div>
@@ -889,6 +1013,7 @@ export default function Provvigioni({
             </div>
           </div>
 
+          {productionMode && productionError && <p role="alert" style={{color:"#b91c1c",fontWeight:700}}>{productionError}</p>}
           {bonusFissoLuceCard && (
             <div style={{ marginTop: 14 }} className="provv-card provv-card--highlight">
               <div className="provv-card__label">{bonusFissoLuceCard.title}</div>
@@ -1162,7 +1287,7 @@ export default function Provvigioni({
             {productionLights.map((item) => (
               <div key={item.amount} className="provv-production-card">
                 <div className="provv-production-card__amount">{formatMoney(item.amount)}</div>
-                <div className="provv-production-card__text">{item.text}</div>
+                <div className="provv-production-card__text">{item.alternatives.map(alt => `${alt.count} BUS con almeno ${alt.consumption.toLocaleString("it-IT")} kWh/anno`).join("\noppure\n")}</div>
               </div>
             ))}
           </div>
@@ -1172,6 +1297,44 @@ export default function Provvigioni({
           Da verificare sulla tabella originale: tra 900.001 e 990.000 kWh non è indicata alcuna fascia.
         </div>
       </div>
+      {productionMode && productionOpen && <div className="provv-sim-overlay" onClick={() => setProductionOpen(false)}>
+        <section className="provv-sim-modal" role="dialog" aria-modal="true" aria-labelledby="provv-sim-title" onClick={event => event.stopPropagation()}>
+          <div className="provv-sim-toolbar" style={{justifyContent:"space-between"}}>
+            <h2 id="provv-sim-title" style={{margin:0,fontSize:21}}>RIEPILOGO SIMULAZIONE PRODUZIONE</h2>
+            <button type="button" className="provv-sim-button" autoFocus onClick={() => setProductionOpen(false)}>CHIUDI ✕</button>
+          </div>
+          <div className="provv-sim-total-grid">
+            <div><small>CONTRATTI TOTALI</small><strong>{productionTotals.count}</strong></div>
+            <div><small>GETTONI</small><strong>{formatMoney(productionTotals.gettone)}</strong></div>
+            <div><small>PREMIO RID</small><strong>{formatMoney(productionTotals.rid)}</strong></div>
+            <div><small>PREMIO PRODUZIONE</small><strong style={{color:productionTotals.bonus ? "#15803d" : "#475569"}}>{formatMoney(productionTotals.bonus)}</strong></div>
+            <div style={{background:"#fff7ed",borderColor:"#f97316"}}><small>TOTALE ALLA FIRMA + PREMIO</small><strong>{formatMoney(productionTotals.total)}</strong></div>
+            <div><small>RICORRENTE MENSILE</small><strong>{formatMoney(productionTotals.recurring)}</strong></div>
+            <div><small>MANTENIMENTO MENSILE STIMATO</small><strong>{formatMoney(productionTotals.maintenance)}</strong></div>
+            <div style={{background:"#eff6ff",borderColor:"#93c5fd"}}><small>TOTALE MENSILE STIMATO</small><strong>{formatMoney(productionTotals.recurring + productionTotals.maintenance)}</strong></div>
+          </div>
+          <div className="provv-note" style={{marginBottom:14}}>
+            <strong>BUSINESS LUCE: {productionTotals.businessCount} contratti · {productionTotals.businessConsumption.toLocaleString("it-IT")} kWh/anno</strong>
+            <div>Il premio mensile considera solo questi contratti, con soglia consumi ridotta del 10%. Si applica il premio più alto raggiunto, non la somma dei premi. Tabella premio valida per produzioni 11/08/2026–10/01/2027.</div>
+            <div>Totale luce: {productionTotals.energy.toLocaleString("it-IT")} kWh/anno · Totale gas: {productionTotals.gas.toLocaleString("it-IT")} Smc/anno</div>
+          </div>
+          <div className="provv-sim-entries">
+            {productionEntries.length === 0 && <p style={{color:"#64748b"}}>Nessuna configurazione aggiunta.</p>}
+            {productionEntries.map(entry => <div className="provv-sim-entry" key={entry.id}>
+              <div className="provv-sim-entry-info"><strong>{entry.quantity} × {entry.commodity === "Energia" ? "LUCE" : "GAS"} · {entry.offer} · {entry.customer}</strong>
+                <div style={{fontSize:13,color:"#475569",marginTop:4}}>{entry.consumption.toLocaleString("it-IT")} {entry.commodity === "Energia" ? "kWh" : "Smc"}/anno per contratto{entry.fixedBonus ? " · Bonus prezzo fisso" : ""}</div>
+              </div>
+              <div><small>Alla firma</small><div><strong>{formatMoney((entry.gettone + entry.rid) * entry.quantity)}</strong></div></div>
+              <div><small>Ricorrente/mese</small><div><strong>{formatMoney(entry.recurring * entry.quantity)}</strong></div></div>
+              <button type="button" className="provv-sim-button" aria-label={`Elimina configurazione ${entry.id}`} onClick={() => setProductionEntries(current => current.filter(item => item.id !== entry.id))}>ELIMINA</button>
+            </div>)}
+          </div>
+          <div className="provv-sim-toolbar" style={{marginTop:16,justifyContent:"space-between"}}>
+            <button type="button" className="provv-sim-button" disabled={!productionEntries.length} onClick={() => {if (window.confirm("Azzerare questa simulazione?")) setProductionEntries([]);}}>AZZERA SIMULAZIONE</button>
+            <button type="button" className="provv-sim-button provv-sim-button--active" onClick={() => setProductionOpen(false)}>AGGIUNGI ALTRO</button>
+          </div>
+        </section>
+      </div>}
     </>
   );
 }
