@@ -166,6 +166,19 @@ type ProductionEntry = {
   recurring: number;
 };
 
+const productionGroups = (entries: ProductionEntry[]) => {
+  const groups = [
+    { label: "LUCE BUSINESS", commodity: "Energia", customer: "BUSINESS", color: "#9a3412", fill: "#fff7ed", border: "#fdba74" },
+    { label: "LUCE DOMESTICO", commodity: "Energia", customer: "DOMESTICO", color: "#92400e", fill: "#fffbeb", border: "#fcd34d" },
+    { label: "GAS BUSINESS", commodity: "Gas", customer: "BUSINESS", color: "#1d4ed8", fill: "#eff6ff", border: "#93c5fd" },
+    { label: "GAS DOMESTICO", commodity: "Gas", customer: "DOMESTICO", color: "#155e75", fill: "#ecfeff", border: "#67e8f9" },
+  ] as const;
+  return groups.map(group => {
+    const rows = entries.filter(entry => entry.commodity === group.commodity && entry.customer === group.customer);
+    return { ...group, entries: rows, count: rows.reduce((total, entry) => total + entry.quantity, 0) };
+  }).filter(group => group.entries.length > 0);
+};
+
 type SavedProductionSimulation = {
   id: string;
   name: string;
@@ -255,47 +268,59 @@ function buildProductionPdf(entries: ProductionEntry[], totals: ProductionPdfTot
     text(amount, x + 3, y + 12, 12.5, index === 3 && totals.bonus > 0 ? "#15803d" : ink, true, "left", cardW - 6);
   });
 
-  rect(margin, 110, width, 27, "#fffbeb", "#fcd34d");
+  rect(margin, 110, width, 17, "#fffbeb", "#fcd34d");
   text(`BUSINESS LUCE: ${number(totals.businessCount)} contratti | ${number(totals.businessConsumption)} kWh/anno`, margin + 4, 117, 10, "#92400e", true, "left", width - 8);
   text(`Totale luce: ${number(totals.energy)} kWh/anno    |    Totale gas: ${number(totals.gas)} Smc/anno`, margin + 4, 123, 8.5, "#92400e", false, "left", width - 8);
-  text("Premio mensile: solo business luce, tolleranza 10% sui consumi, premio massimo non cumulabile.", margin + 4, 128.5, 8, "#92400e", false, "left", width - 8);
-  text("Validità tabella premio: 11/08/2026 - 10/01/2027", margin + 4, 133.5, 8, "#92400e");
 
-  const tableHeader = (y: number) => {
-    text("DETTAGLIO CONTRATTI", margin, y, 11, navy, true);
-    const top = y + 4;
-    rect(margin, top, width, 10, navy);
+  text("DETTAGLIO CONTRATTI", margin, 135, 11, navy, true);
+  const groupHeader = (group: ReturnType<typeof productionGroups>[number], y: number, continuation = false) => {
+    rect(margin, y, width, 8, group.fill, group.border);
+    text(group.label + (continuation ? " - SEGUE" : ""), margin + 4, y + 6, 10, group.color, true);
+    text(`${number(group.count)} ${group.count === 1 ? "contratto" : "contratti"}`, w - margin - 4, y + 6, 9, group.color, true, "right");
+    const top = y + 8;
+    rect(margin, top, width, 9, navy);
     text("Q.TÀ", 18, top + 6.4, 8, "#ffffff", true);
-    text("FORNITURA / OFFERTA", 34, top + 6.4, 8, "#ffffff", true);
-    text("TIPO CLIENTE", 81, top + 6.4, 8, "#ffffff", true);
+    text("OFFERTA", 34, top + 6.4, 8, "#ffffff", true);
+    text("BONUS", 81, top + 6.4, 8, "#ffffff", true);
     text("CONSUMO ANNUO", 148, top + 4.2, 7.5, "#ffffff", true, "right");
     text("per contratto", 148, top + 7.6, 6.8, "#e2e8f0", false, "right");
     text("ALLA FIRMA", 171, top + 6.4, 7.5, "#ffffff", true, "right");
     text("RICORR./MESE", 192, top + 6.4, 7.0, "#ffffff", true, "right");
-    return top + 10;
+    return top + 9;
   };
-  let y = tableHeader(145);
-  entries.forEach((entry, index) => {
-    if (y + 13 > h - 18) {
+  let y = 139;
+  const rowHeight = 10.5;
+  const pageBottom = h - 18;
+  productionGroups(entries).forEach(group => {
+    if (y + 17 + rowHeight > pageBottom) {
       pdf.addPage();
       header(true);
-      y = tableHeader(37);
+      y = 33;
     }
-    pdf.setFillColor(index % 2 === 0 ? "#f8fafc" : "#ffffff");
-    pdf.rect(margin, y, width, 13, "F");
-    text(number(entry.quantity), 18, y + 7.5, 9, ink, true);
-    text(entry.commodity === "Energia" ? "LUCE" : "GAS", 34, y + 5, 9, ink, true);
-    text(entry.offer, 34, y + 10, 8, slate);
-    text(entry.customer, 81, y + (entry.fixedBonus ? 5 : 7.5), 8.5, ink, true);
-    if (entry.fixedBonus) text("Bonus prezzo fisso", 81, y + 10, 7, "#9a3412");
-    text(number(entry.consumption), 148, y + 5, 9, ink, true, "right", 35);
-    text(entry.commodity === "Energia" ? "kWh/anno" : "Smc/anno", 148, y + 10, 7, slate, false, "right");
-    text(money((entry.gettone + entry.rid) * entry.quantity), 171, y + 7.5, 9, ink, true, "right", 22);
-    text(money(entry.recurring * entry.quantity), 192, y + 7.5, 9, ink, false, "right", 20);
-    pdf.setDrawColor("#e2e8f0");
-    pdf.setLineWidth(0.18);
-    pdf.line(margin, y + 13, w - margin, y + 13);
-    y += 13;
+    y = groupHeader(group, y);
+    group.entries.forEach((entry, index) => {
+      if (y + rowHeight > pageBottom) {
+        pdf.addPage();
+        header(true);
+        y = groupHeader(group, 33, true);
+      }
+      pdf.setFillColor(index % 2 === 0 ? group.fill : "#ffffff");
+      pdf.rect(margin, y, width, rowHeight, "F");
+      text(number(entry.quantity), 18, y + 6.8, 9, ink, true);
+      text(entry.offer, 34, y + 6.8, 9, ink, true);
+      if (entry.fixedBonus) text("Prezzo fisso", 81, y + 6.8, 8, group.color);
+      text(number(entry.consumption), 148, y + 4.7, 9, ink, true, "right", 35);
+      text(entry.commodity === "Energia" ? "kWh/anno" : "Smc/anno", 148, y + 9.1, 7, slate, false, "right");
+      text(money((entry.gettone + entry.rid) * entry.quantity), 171, y + 6.8, 9, ink, true, "right", 22);
+      text(money(entry.recurring * entry.quantity), 192, y + 6.8, 9, ink, false, "right", 20);
+      pdf.setDrawColor(group.border);
+      pdf.setLineWidth(0.18);
+      pdf.line(margin, y + rowHeight, w - margin, y + rowHeight);
+      pdf.line(margin, y, margin, y + rowHeight);
+      pdf.line(w - margin, y, w - margin, y + rowHeight);
+      y += rowHeight;
+    });
+    y += 4;
   });
 
   const pages = pdf.getNumberOfPages();
@@ -1612,19 +1637,27 @@ export default function Provvigioni({
           </div>
           <div className="provv-note" style={{marginBottom:14}}>
             <strong>BUSINESS LUCE: {productionTotals.businessCount} contratti · {productionTotals.businessConsumption.toLocaleString("it-IT")} kWh/anno</strong>
-            <div>Il premio mensile considera solo questi contratti, con soglia consumi ridotta del 10%. Si applica il premio più alto raggiunto, non la somma dei premi. Tabella premio valida per produzioni 11/08/2026–10/01/2027.</div>
             <div>Totale luce: {productionTotals.energy.toLocaleString("it-IT")} kWh/anno · Totale gas: {productionTotals.gas.toLocaleString("it-IT")} Smc/anno</div>
           </div>
           <div className="provv-sim-entries">
             {productionEntries.length === 0 && <p style={{color:"#64748b"}}>Nessuna configurazione aggiunta.</p>}
-            {productionEntries.map(entry => <div className="provv-sim-entry" key={entry.id}>
-              <div className="provv-sim-entry-info"><strong>{entry.quantity} × {entry.commodity === "Energia" ? "LUCE" : "GAS"} · {entry.offer} · {entry.customer}</strong>
+            {productionGroups(productionEntries).map(group => <section key={group.label} style={{border:`1px solid ${group.border}`,borderRadius:12,overflow:"hidden",background:group.fill}}>
+              <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8,flexWrap:"wrap",padding:"12px 14px",borderBottom:`1px solid ${group.border}`,color:group.color,fontWeight:850}}>
+                <strong style={{fontSize:15}}>{group.label}</strong>
+                <span style={{fontSize:13}}>{group.count.toLocaleString("it-IT")} {group.count === 1 ? "contratto" : "contratti"}</span>
+              </div>
+              <div className="provv-sim-entries" style={{padding:8}}>
+                {group.entries.map(entry => <div className="provv-sim-entry" style={{background:"#ffffff"}} key={entry.id}>
+              <div className="provv-sim-entry-info"><strong>{entry.quantity} × {entry.offer}</strong>
                 <div style={{fontSize:13,color:"#475569",marginTop:4}}>{entry.consumption.toLocaleString("it-IT")} {entry.commodity === "Energia" ? "kWh" : "Smc"}/anno per contratto{entry.fixedBonus ? " · Bonus prezzo fisso" : ""}</div>
               </div>
               <div><small>Alla firma</small><div><strong>{formatMoney((entry.gettone + entry.rid) * entry.quantity)}</strong></div></div>
               <div><small>Ricorrente/mese</small><div><strong>{formatMoney(entry.recurring * entry.quantity)}</strong></div></div>
               <button type="button" className="provv-sim-button" aria-label={`Elimina configurazione ${entry.id}`} disabled={saveBusy} onClick={() => {setSaveMessage(""); setProductionEntries(current => current.filter(item => item.id !== entry.id));}}>ELIMINA</button>
             </div>)}
+
+              </div>
+            </section>)}
           </div>
           {saveMessage && !isProductionDirty && <p role="status" style={{color:"#15803d",fontWeight:750}}>{saveMessage}</p>}
           {saveNameOpen && <form className="provv-sim-save-form" onSubmit={event => {event.preventDefault(); void saveProductionSimulation();}}>
